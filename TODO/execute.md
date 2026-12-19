@@ -6,7 +6,10 @@
 ## Current milestone — Phase 0: Runtime Proof
 
 - **Branch:** `spike/actions-quick-tunnel` (create when the repo is initialized)
-- **Status:** not started. Workspace only has `TODO/`; no app scaffold yet.
+- **Status:** Phase 0 spike executed 2026-12-19 (run `50511700233`, commit
+  `8432029`): Actions runtime, origin gate, OIDC claim contract, tunnel and
+  handoff simulation measured. Real self-chain overlap and decisions below
+  remain open; no Next.js app scaffold yet.
 - **Goal:** prove the risky mechanics of the GitHub Actions runtime + Quick
   Tunnel path in a throwaway repo before building the control plane.
 
@@ -14,7 +17,10 @@
 
 - [ ] Create a dedicated GitHub test repo/account for exploration (isolate
       policy risk from primary accounts).
-- [ ] Manual `workflow_dispatch` workflow on `ubuntu-latest`:
+      - _Open:_ ran in existing public `Utkarshchaudhary009/QuickOs` as
+        instructed; private repo/account still recommended (public logs
+        verified secret-free, see `docs/threat-memo.md`).
+- [x] Manual `workflow_dispatch` workflow on `ubuntu-latest`:
   - minimum permissions: `contents: read`, `id-token: write`,
     `actions: write` (for later self-chain);
   - start a loopback web terminal (ttyd for spike speed), bound to
@@ -22,23 +28,44 @@
   - put an **origin auth gate** in front (one-time ticket → HttpOnly session
     cookie); nothing reachable without it;
   - start `cloudflared tunnel --url` pointing at the gate, not at the service.
-- [ ] Capture real GitHub OIDC JWT claims (`id-token: write`, print payload
+  - _Verified:_ run `50511700233` on commit `8432029`; all 12 self-tests pass,
+    including unauth HTTP/WS `401` on loopback and via tunnel; `.github/workflows/spike-runtime.yml`.
+- [x] Capture real GitHub OIDC JWT claims (`id-token: write`, print payload
       only — no token logging) to lock the bootstrap verification contract:
       `iss`, `aud`, `repository_id`, `repository_owner_id`, `ref`,
       `workflow_ref`, `job_workflow_ref`, `event_name`, `exp`, `iat`, `jti`.
+      - _Verified:_ run `50511700233`; claims matched, validation `ok=true`;
+        sample in `docs/experiments.md`. JWKS signature verification deferred
+        to Phase 2.
 - [ ] Dry-run self-chain overlap in a shortened test: concurrency group per
       machine+generation; successor starts, restores, publishes new URL;
       predecessor exits. Measure handoff downtime.
+      - _Partial (local simulation only):_ `spike/chain/handoff.mjs` overlap
+        max gap 23 ms vs cold 182 ms; no real second workflow dispatch, state
+        restore, concurrency group, or real tunnel URL handoff yet.
 - [ ] Test Quick Tunnel behavior: boot→URL latency, WebSocket persistence and
       reconnect, random URL on restart, drops under load.
-- [ ] Record timings/failures in a notes doc (e.g. `docs/experiments.md`) +
+      - _Partial:_ run `50511700233` measured boot→URL 3099/3357 ms, ready
+        6237/18459 ms, random URL changed `true`, WS/WSS upgrade + reconnect
+        `101`, 20 concurrent auth GETs 20/20. Long-lived WS soak and sustained
+        load drops not yet tested.
+- [x] Record timings/failures in a notes doc (e.g. `docs/experiments.md`) +
       write short threat memo + acknowledge ToS-risk note.
+      - _Verified:_ `docs/experiments.md`, `docs/threat-memo.md` (includes
+        Quick Tunnel ToS-risk acknowledgment), recorded against run
+        `50511700233` on commit `8432029` (docs added in follow-up commit).
 - [ ] Decide default interface for Phase 5: T3 Code v0.1.17 vs code-server
       v4.151.0 (spike may use ttyd only for speed).
+      - _Open:_ ttyd only; neither UI run behind the gate. Notes in
+        `docs/experiments.md` §7.
 - [ ] Decide repo-connect path: manual workflow copy (no Workflows write)
       vs GitHub App auto-commit (needs Workflows write).
+      - _Open (provisional):_ manual workflow copy recommended from
+        least-privilege evidence; not end-to-end tested.
 - [ ] Decide persistence comparison plan: artifacts/cache experiment vs R2 +
       restic directly.
+      - _Open (provisional):_ R2 + restic likely; no restore comparison
+        experiment run yet.
 
 ### Exit gate G0
 
@@ -49,6 +76,18 @@
 - No secrets in logs or tunnel output.
 - If GitHub blocks/restricts the workflow or legal review says stop: freeze
   the Actions path and switch to Phase 9 (`feat/byo-runtime-bridge`).
+
+**G0 status (2026-12-19, run `50511700233`, commit `8432029`):**
+- Dispatch → gated UI: **PASS** (~28.4 s from run creation, ~17.4 s from job start).
+- Unauth HTTP + WS rejection: **PASS** (loopback + tunnel, 12/12 self-tests).
+- OIDC claims: **PASS for claim contract**; signature verification is Phase 2.
+- Self-chain overlap: **PARTIAL** — local simulation 23 ms max gap; real
+  self-chain not yet measured.
+- No secrets in logs/tunnel output: **PASS** (pattern scan clean).
+- GitHub Actions: no block observed.
+- **Result:** runtime/tunnel/OIDC path proven; G0 not fully closed pending a
+  real self-chain overlap test and the open decisions in §7 of
+  `docs/experiments.md`.
 
 ## Guardrails (keep these while exploring)
 
