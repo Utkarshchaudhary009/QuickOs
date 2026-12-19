@@ -11,7 +11,7 @@
 import fs from 'node:fs';
 
 const API = 'https://api.github.com';
-const REPO = process.env.GITHUB_REPOSITORY || 'Utkarshchaudhary009/QuickOs';
+const REPO = process.env.ORCH_REPO || 'Utkarshchaudhary009/QuickOs';
 const TOKEN = process.env.GH_TOKEN || process.env.GITHUB_TOKEN || '';
 const WORKFLOW = process.env.WORKFLOW_FILE || 'spike-selfchain.yml';
 const REF = process.env.TARGET_REF || 'main';

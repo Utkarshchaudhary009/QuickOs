@@ -14,6 +14,7 @@ export function connectWs({
   cookie = null,
   servername = null,
   secure = false,
+  headers = {},
   timeoutMs = 15000,
 }) {
   return new Promise((resolve, reject) => {
@@ -27,6 +28,9 @@ export function connectWs({
       `Sec-WebSocket-Key: ${key}`,
     ];
     if (cookie) lines.push(`Cookie: ${cookie}`);
+    for (const [name, value] of Object.entries(headers)) {
+      lines.push(`${name}: ${value}`);
+    }
     const request = lines.join('\r\n') + '\r\n\r\n';
 
     let settled = false;
