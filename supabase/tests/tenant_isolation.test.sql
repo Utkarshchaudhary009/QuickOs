@@ -2,7 +2,7 @@ create extension if not exists pgtap with schema extensions;
 
 begin;
 
-select plan(50);
+select plan(56);
 
 insert into public.profiles (clerk_user_id) values ('user_a'), ('user_b');
 
@@ -120,8 +120,27 @@ select throws_ok(
   null,
   'authenticated cannot delete audit_logs'
 );
+select throws_ok(
+  $$truncate public.profiles$$,
+  42501,
+  null,
+  'authenticated cannot truncate profiles'
+);
+select throws_ok(
+  $$truncate public.machines$$,
+  42501,
+  null,
+  'authenticated cannot truncate machines'
+);
+select throws_ok(
+  $$truncate public.audit_logs$$,
+  42501,
+  null,
+  'authenticated cannot truncate audit_logs'
+);
 
 reset role;
+select set_config('request.jwt.claims', '', true);
 set local role anon;
 
 select is((select count(*) from public.profiles), 0::bigint, 'anon sees zero profiles');
@@ -180,6 +199,24 @@ select throws_ok(
   42501,
   null,
   'anon cannot delete audit_logs'
+);
+select throws_ok(
+  $$truncate public.profiles$$,
+  42501,
+  null,
+  'anon cannot truncate profiles'
+);
+select throws_ok(
+  $$truncate public.machines$$,
+  42501,
+  null,
+  'anon cannot truncate machines'
+);
+select throws_ok(
+  $$truncate public.audit_logs$$,
+  42501,
+  null,
+  'anon cannot truncate audit_logs'
 );
 
 reset role;
