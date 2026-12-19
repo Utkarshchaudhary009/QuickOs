@@ -1,0 +1,106 @@
+name: Spike - Runtime Proof
+
+on:
+  workflow_dispatch:
+    inputs:
+      oidc_audience:
+        description: Custom OIDC audience to request and pin
+        required: false
+        default: quickos-spike
+        type: string
+
+# Least privilege for this spike. actions: write is reserved for the later
+# self-chain dispatch step and is not used to mutate anything in Phase 0.
+permissions:
+  contents: read
+  id-token: write
+  actions: write
+
+concurrency:
+  group: quickos-spike-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  runtime-proof:
+    name: Gated Quick Tunnel + OIDC + handoff
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      OIDC_AUDIENCE: ${{ inputs.oidc_audience }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Install ttyd
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ttyd
+          ttyd --version
+
+      - name: Install cloudflared
+        run: |
+          if ! command -v cloudflared >/dev/null 2>&1; then
+            curl -fsSL -o /tmp/cloudflared \
+              https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
+            chmod +x /tmp/cloudflared
+            sudo mv /tmp/cloudflared /usr/local/bin/cloudflared
+          fi
+          cloudflared --version
+
+      - name: Unit tests - OIDC claim contract
+        run: node --test spike/oidc/verify.test.mjs
+
+      - name: Resolve expected numeric repo IDs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          REPO_ID="$(gh api "repos/${GITHUB_REPOSITORY}" --jq .id)"
+          OWNER_ID="$(gh api "repos/${GITHUB_REPOSITORY}" --jq .owner.id)"
+          {
+            echo "EXPECTED_REPOSITORY_ID=${REPO_ID}"
+            echo "EXPECTED_OWNER_ID=${OWNER_ID}"
+            echo "EXPECTED_REPOSITORY=${GITHUB_REPOSITORY}"
+            echo "EXPECTED_REF=${GITHUB_REF}"
+            echo "EXPECTED_WORKFLOW_REF=${GITHUB_WORKFLOW_REF}"
+            echo "EXPECTED_EVENT_NAME=${GITHUB_EVENT_NAME}"
+          } >> "$GITHUB_ENV"
+          echo "Expected repository_id=${REPO_ID} owner_id=${OWNER_ID} ref=${GITHUB_REF}"
+
+      - name: Capture and validate GitHub OIDC claims
+        env:
+          OIDC_CLAIMS_FILE: ${{ github.workspace }}/spike/.run/oidc-claims.json
+        run: |
+          mkdir -p spike/.run
+          node spike/oidc/capture.mjs | tee spike/.run/oidc.log
+
+      - name: Run gated Quick Tunnel spike
+        run: bash spike/run-spike.sh
+
+      - name: Upload spike evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phase0-runtime-proof-${{ github.run_id }}
+          path: |
+            spike/.run/oidc-claims.json
+            spike/.run/oidc.log
+            spike/.run/selftest.json
+            spike/.run/selftest.log
+            spike/.run/handoff.json
+            spike/.run/handoff.log
+            spike/.run/summary.json
+            spike/.run/cloudflared.log
+            spike/.run/gate.log
+            spike/.run/ttyd.log
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Ensure ticket is not retained
+        if: always()
+        run: rm -f spike/.run/ticket

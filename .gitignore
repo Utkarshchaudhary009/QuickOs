@@ -1,0 +1,17 @@
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Local spike run state (contains the ephemeral ticket while running)
+spike/.run/
+*.log
+
+.env
+.env.*
+!.env.example
+
+coverage/
+dist/
+.DS_Store
