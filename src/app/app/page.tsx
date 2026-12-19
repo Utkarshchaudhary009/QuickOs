@@ -1,9 +1,7 @@
 import { requireUser } from "@/lib/auth/require-user";
-import { ensureProfileForUser } from "@/lib/profiles/profile-store";
 
 export default async function AppPage() {
   const userId = await requireUser();
-  await ensureProfileForUser(userId);
 
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-2xl flex-col gap-8 px-6 py-12 sm:py-16">
@@ -15,7 +13,7 @@ export default async function AppPage() {
           You are signed in
         </h1>
         <p className="text-base leading-relaxed text-zinc-300">
-          Your profile is ready. Machines will appear here in the next step.
+          Your profile is ready.
         </p>
       </header>
 
@@ -38,9 +36,7 @@ export default async function AppPage() {
         <h2 id="machines-heading" className="text-base font-semibold">
           Machines
         </h2>
-        <p className="mt-2 text-sm text-zinc-400">
-          No machines yet. Machine management arrives in the next step.
-        </p>
+        <p className="mt-2 text-sm text-zinc-400">No machines yet.</p>
       </section>
     </main>
   );

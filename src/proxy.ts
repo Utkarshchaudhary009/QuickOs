@@ -1,11 +1,9 @@
 import { clerkMiddleware } from "@clerk/nextjs/server";
 import { NextResponse } from "next/server";
+import { protectAppRoute } from "@/lib/auth/require-app-auth";
 
 export default clerkMiddleware(async (auth, request) => {
-  if (request.nextUrl.pathname.startsWith("/app")) {
-    await auth.protect();
-  }
-
+  await protectAppRoute(auth, request.nextUrl.pathname);
   return NextResponse.next();
 });
 

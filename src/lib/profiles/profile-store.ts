@@ -1,3 +1,4 @@
+import "server-only";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import { ensureProfile } from "./ensure-profile";
 
