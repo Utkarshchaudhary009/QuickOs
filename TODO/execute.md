@@ -35,10 +35,10 @@ Task 1.5 is merged).
       transition rejected, revoke from each non-revoked state, and no
       transition after revoke.
 - [ ] Verify with local Supabase and `psql`; screenshot only if UI changes.
-- [ ] Run all four Bun gates and open a non-draft PR: problem, fix,
-      `Verification:` note with tests and gates.
 - [ ] Fresh read-only bug-hunt subagent on the diff; fix reproduced findings,
       dismiss the rest in writing.
+- [ ] Run all four Bun gates and open a non-draft PR: problem, fix,
+      `Verification:` note with tests and gates.
 - [ ] Babysit only checks/comments newer than the last push; verify/fix real
       findings; dismiss false positives in writing.
 - [ ] Tick Task 1.6 in `plan.md` and replace this file with Task 1.7

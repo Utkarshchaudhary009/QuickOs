@@ -1,7 +1,11 @@
 import { expect, test } from "bun:test";
-import { ensureProfile, type ProfileSupabaseClient } from "./ensure-profile";
+import {
+  ensureProfile,
+  type ProfileSupabaseClient,
+  type ProfileUpsertError,
+} from "./ensure-profile";
 
-function createMockClient(options?: { failMessage?: string }) {
+function createMockClient(options?: { failError?: ProfileUpsertError }) {
   const rows = new Map<string, { clerk_user_id: string }>();
   const upsertOptions: Array<{
     onConflict: "clerk_user_id";
@@ -16,10 +20,8 @@ function createMockClient(options?: { failMessage?: string }) {
         upsert(values, upsertOption) {
           calls += 1;
           upsertOptions.push(upsertOption);
-          if (options?.failMessage) {
-            return Promise.resolve({
-              error: { message: options.failMessage },
-            });
+          if (options?.failError) {
+            return Promise.resolve({ error: options.failError });
           }
           if (!rows.has(values.clerk_user_id)) {
             rows.set(values.clerk_user_id, values);
@@ -66,10 +68,24 @@ test("ensureProfile rejects empty user ids", async () => {
   expect(mock.calls).toBe(0);
 });
 
-test("ensureProfile surfaces database errors", async () => {
-  const mock = createMockClient({ failMessage: "database unavailable" });
+test("ensureProfile surfaces database errors with their cause", async () => {
+  const databaseError: ProfileUpsertError = {
+    message: "database unavailable",
+    code: "08006",
+    details: "connection failed",
+  };
+  const mock = createMockClient({ failError: databaseError });
 
-  await expect(ensureProfile(mock.client, "user_123")).rejects.toThrow(
+  let caught: unknown;
+  try {
+    await ensureProfile(mock.client, "user_123");
+  } catch (error) {
+    caught = error;
+  }
+
+  expect(caught).toBeInstanceOf(Error);
+  expect((caught as Error).message).toBe(
     "Unable to ensure profile: database unavailable",
   );
+  expect((caught as Error).cause).toBe(databaseError);
 });

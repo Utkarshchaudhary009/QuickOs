@@ -1,5 +1,8 @@
 export type ProfileUpsertError = {
   message: string;
+  code?: string;
+  details?: string;
+  hint?: string;
 };
 
 export type ProfileSupabaseClient = {
@@ -27,6 +30,8 @@ export async function ensureProfile(
     );
 
   if (error) {
-    throw new Error(`Unable to ensure profile: ${error.message}`);
+    throw new Error(`Unable to ensure profile: ${error.message}`, {
+      cause: error,
+    });
   }
 }

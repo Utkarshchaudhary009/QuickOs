@@ -27,7 +27,7 @@ Copy `.env.example` to `.env.local` and fill in the Clerk and Supabase values:
 | `NEXT_PUBLIC_CLERK_SIGN_IN_FALLBACK_REDIRECT_URL` | Post-sign-in route, for example `/app` |
 | `NEXT_PUBLIC_CLERK_SIGN_UP_FALLBACK_REDIRECT_URL` | Post-sign-up route, for example `/app` |
 | `NEXT_PUBLIC_SUPABASE_URL` | Local or hosted Supabase API URL |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase anonymous key |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Reserved for browser-side Supabase access; not used by the server profile path yet |
 | `SUPABASE_SERVICE_ROLE_KEY` | Server-only Supabase service role key |
 
 Never commit `.env.local` or Clerk keys. `.env.example` lists names only.
@@ -42,7 +42,7 @@ bunx supabase db reset
 Read the local Supabase URL, anon key, and service role key from:
 
 ```sh
-bunx supabase status -o env
+bunx supabase status -o env --override-name api.url=NEXT_PUBLIC_SUPABASE_URL --override-name auth.anon_key=NEXT_PUBLIC_SUPABASE_ANON_KEY --override-name auth.service_role_key=SUPABASE_SERVICE_ROLE_KEY
 ```
 
 Start the app:
