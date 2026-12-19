@@ -1,4 +1,5 @@
 import "server-only";
+import { requireUser } from "@/lib/auth/require-user";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import {
   canTransition,
@@ -67,52 +68,15 @@ function mapDatabaseError(error: DatabaseError): MachineServiceError {
   }
 }
 
-function requireValue(value: string, field: string): string {
-  const trimmed = value.trim();
-
-  if (trimmed.length === 0) {
+function requireValue(value: unknown, field: string): string {
+  if (typeof value !== "string" || value.trim().length === 0) {
     throw new MachineServiceError("invalid_input", `${field} is required`);
   }
 
-  return trimmed;
-}
-
-function resolveActor(
-  actor: MachineActor,
-  ownerId: string,
-  machineId: string,
-): MachineActor {
-  switch (actor.kind) {
-    case "user": {
-      const userId = requireValue(actor.userId, "actor.userId");
-      if (userId !== ownerId) {
-        throw new MachineServiceError(
-          "unauthorized",
-          "User actor does not own this machine",
-        );
-      }
-      return { kind: "user", userId };
-    }
-    case "machine": {
-      const machineActorId = requireValue(actor.machineId, "actor.machineId");
-      if (machineActorId !== machineId) {
-        throw new MachineServiceError(
-          "unauthorized",
-          "Machine actor does not match the target machine",
-        );
-      }
-      return { kind: "machine", machineId };
-    }
-    case "system":
-      return {
-        kind: "system",
-        name: requireValue(actor.name, "actor.name"),
-      };
-  }
+  return value.trim();
 }
 
 export type CreateMachineInput = {
-  ownerId: string;
   name: string;
 };
 
@@ -124,8 +88,8 @@ export type CreateMachineResult = {
 export async function createMachine(
   input: CreateMachineInput,
 ): Promise<CreateMachineResult> {
-  const ownerId = requireValue(input.ownerId, "ownerId");
-  const name = requireValue(input.name, "name");
+  const ownerId = await requireUser();
+  const name = requireValue(input?.name, "name");
   const client = createServiceRoleClient();
 
   const { data, error } = await client.rpc("create_machine", {
@@ -149,7 +113,6 @@ export async function createMachine(
 
 export type TransitionMachineInput = {
   machineId: string;
-  ownerId: string;
   to: MachineState;
   actor?: MachineActor;
 };
@@ -158,32 +121,77 @@ export type TransitionMachineResult = {
   state: MachineState;
 };
 
+async function resolveCaller(actor: MachineActor | undefined): Promise<{
+  actor: MachineActor;
+  ownerId: string | null;
+}> {
+  if (!actor) {
+    const userId = await requireUser();
+    return { actor: { kind: "user", userId }, ownerId: userId };
+  }
+
+  switch (actor.kind) {
+    case "user": {
+      const userId = await requireUser();
+      const actorUserId = requireValue(actor.userId, "actor.userId");
+      if (actorUserId !== userId) {
+        throw new MachineServiceError(
+          "unauthorized",
+          "User actor does not match the authenticated user",
+        );
+      }
+      return { actor: { kind: "user", userId }, ownerId: userId };
+    }
+    case "machine": {
+      const actorMachineId = requireValue(actor.machineId, "actor.machineId");
+      return {
+        actor: { kind: "machine", machineId: actorMachineId },
+        ownerId: null,
+      };
+    }
+    case "system":
+      return {
+        actor: {
+          kind: "system",
+          name: requireValue(actor.name, "actor.name"),
+        },
+        ownerId: null,
+      };
+  }
+}
+
 export async function transitionMachine(
   input: TransitionMachineInput,
 ): Promise<TransitionMachineResult> {
-  const machineId = requireValue(input.machineId, "machineId");
-  const ownerId = requireValue(input.ownerId, "ownerId");
+  const machineId = requireValue(input?.machineId, "machineId");
 
-  if (!isMachineState(input.to)) {
+  if (!isMachineState(input?.to)) {
     throw new MachineServiceError(
       "invalid_input",
       "Unknown target machine state",
     );
   }
 
-  const actor = resolveActor(
-    input.actor ?? { kind: "user", userId: ownerId },
-    ownerId,
-    machineId,
-  );
-  const client = createServiceRoleClient();
+  const caller = await resolveCaller(input.actor);
 
-  const { data: machine, error: selectError } = await client
+  if (caller.actor.kind === "machine" && caller.actor.machineId !== machineId) {
+    throw new MachineServiceError(
+      "unauthorized",
+      "Machine actor does not match the target machine",
+    );
+  }
+
+  const client = createServiceRoleClient();
+  let query = client
     .from("machines")
     .select(MACHINE_COLUMNS)
-    .eq("id", machineId)
-    .eq("owner_id", ownerId)
-    .maybeSingle();
+    .eq("id", machineId);
+
+  if (caller.ownerId !== null) {
+    query = query.eq("owner_id", caller.ownerId);
+  }
+
+  const { data: machine, error: selectError } = await query.maybeSingle();
 
   if (selectError) {
     throw mapDatabaseError(selectError);
@@ -194,6 +202,7 @@ export async function transitionMachine(
   }
 
   const row = machine as MachineRow;
+  const ownerId = requireValue(row.owner_id, "machine owner");
 
   if (!isMachineState(row.state)) {
     throw new MachineServiceError(
@@ -213,7 +222,7 @@ export async function transitionMachine(
     p_machine_id: machineId,
     p_owner_id: ownerId,
     p_to: input.to,
-    p_actor: formatActor(actor),
+    p_actor: formatActor(caller.actor),
   });
 
   if (rpcError) {

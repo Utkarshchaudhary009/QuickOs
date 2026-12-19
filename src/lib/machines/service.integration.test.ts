@@ -7,7 +7,12 @@ const RUN = process.env.RUN_LOCAL_DB_TESTS === "1";
 const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
 const SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY ?? "";
 
+let currentUserId = "";
+
 mock.module("server-only", () => ({}));
+mock.module("@/lib/auth/require-user", () => ({
+  requireUser: async () => currentUserId,
+}));
 
 const { MachineServiceError, createMachine, transitionMachine } = await import(
   "./service"
@@ -88,17 +93,9 @@ const PATHS: Record<Exclude<MachineState, "revoked">, MachineState[]> = {
 
 async function createInState(state: Exclude<MachineState, "revoked">) {
   counter += 1;
-  const created = await createMachine({
-    ownerId,
-    name: `machine-${state}-${counter}`,
-  });
+  const created = await createMachine({ name: `machine-${state}-${counter}` });
   for (const to of PATHS[state]) {
-    await transitionMachine({
-      machineId: created.id,
-      ownerId,
-      to,
-      actor: runner,
-    });
+    await transitionMachine({ machineId: created.id, to, actor: runner });
   }
   return created.id;
 }
@@ -113,6 +110,7 @@ describe.skipIf(!RUN)("machine lifecycle service", () => {
     admin = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, {
       auth: { autoRefreshToken: false, persistSession: false },
     });
+    currentUserId = ownerId;
     const { error } = await getAdmin()
       .from("profiles")
       .insert([{ clerk_user_id: ownerId }, { clerk_user_id: otherId }]);
@@ -140,8 +138,8 @@ describe.skipIf(!RUN)("machine lifecycle service", () => {
       .in("clerk_user_id", [ownerId, otherId]);
   });
 
-  test("creates a pending machine with an audit row", async () => {
-    const created = await createMachine({ ownerId, name: "  alpha  " });
+  test("creates a pending machine for the authenticated user with an audit row", async () => {
+    const created = await createMachine({ name: "  alpha  " });
 
     expect(created.state).toBe("pending");
     expect(created.id).toMatch(UUID);
@@ -159,24 +157,21 @@ describe.skipIf(!RUN)("machine lifecycle service", () => {
   });
 
   test("walks the allowed transitions and records each audit row", async () => {
-    const created = await createMachine({ ownerId, name: "walk" });
+    const created = await createMachine({ name: "walk" });
 
     await transitionMachine({
       machineId: created.id,
-      ownerId,
       to: "starting",
       actor: { kind: "machine", machineId: created.id },
     });
     await transitionMachine({
       machineId: created.id,
-      ownerId,
       to: "running",
       actor: runner,
     });
-    await transitionMachine({ machineId: created.id, ownerId, to: "stopping" });
+    await transitionMachine({ machineId: created.id, to: "stopping" });
     await transitionMachine({
       machineId: created.id,
-      ownerId,
       to: "stopped",
       actor: runner,
     });
@@ -199,10 +194,10 @@ describe.skipIf(!RUN)("machine lifecycle service", () => {
   });
 
   test("rejects invalid transitions without changing state", async () => {
-    const created = await createMachine({ ownerId, name: "invalid" });
+    const created = await createMachine({ name: "invalid" });
 
     await expectServiceError(
-      transitionMachine({ machineId: created.id, ownerId, to: "running" }),
+      transitionMachine({ machineId: created.id, to: "running" }),
       "invalid_transition",
     );
 
@@ -211,29 +206,37 @@ describe.skipIf(!RUN)("machine lifecycle service", () => {
     expect(await loadAudit(created.id)).toHaveLength(1);
   });
 
-  test("rejects transitions from a non-owner", async () => {
-    const created = await createMachine({ ownerId, name: "tenant" });
+  test("rejects transitions from a non-owner user", async () => {
+    const created = await createMachine({ name: "tenant" });
 
-    await expectServiceError(
-      transitionMachine({
-        machineId: created.id,
-        ownerId: otherId,
-        to: "starting",
-      }),
-      "not_found",
-    );
+    currentUserId = otherId;
+    try {
+      await expectServiceError(
+        transitionMachine({ machineId: created.id, to: "starting" }),
+        "not_found",
+      );
+      await expectServiceError(
+        transitionMachine({
+          machineId: created.id,
+          to: "starting",
+          actor: { kind: "user", userId: otherId },
+        }),
+        "not_found",
+      );
+    } finally {
+      currentUserId = ownerId;
+    }
 
     const machine = await loadMachine(created.id);
     expect(machine.state).toBe("pending");
   });
 
-  test("rejects a user actor that does not match the owner", async () => {
-    const created = await createMachine({ ownerId, name: "actor" });
+  test("rejects a user actor that does not match the authenticated user", async () => {
+    const created = await createMachine({ name: "actor" });
 
     await expectServiceError(
       transitionMachine({
         machineId: created.id,
-        ownerId,
         to: "starting",
         actor: { kind: "user", userId: otherId },
       }),
@@ -242,12 +245,11 @@ describe.skipIf(!RUN)("machine lifecycle service", () => {
   });
 
   test("rejects a machine actor that does not match the machine", async () => {
-    const created = await createMachine({ ownerId, name: "machine-actor" });
+    const created = await createMachine({ name: "machine-actor" });
 
     await expectServiceError(
       transitionMachine({
         machineId: created.id,
-        ownerId,
         to: "starting",
         actor: { kind: "machine", machineId: otherId },
       }),
@@ -270,7 +272,6 @@ describe.skipIf(!RUN)("machine lifecycle service", () => {
 
       const revoked = await transitionMachine({
         machineId,
-        ownerId,
         to: "revoked",
         actor: runner,
       });
@@ -285,41 +286,46 @@ describe.skipIf(!RUN)("machine lifecycle service", () => {
       expect(audit[0]?.metadata).toEqual({ from: state, to: "revoked" });
 
       await expectServiceError(
-        transitionMachine({
-          machineId,
-          ownerId,
-          to: "starting",
-          actor: runner,
-        }),
+        transitionMachine({ machineId, to: "starting", actor: runner }),
         "invalid_transition",
       );
       expect((await loadMachine(machineId)).state).toBe("revoked");
     }
   });
 
-  test("rejects unknown target states and blank input", async () => {
-    const created = await createMachine({ ownerId, name: "input" });
+  test("rejects unknown states and non-string runtime input", async () => {
+    const created = await createMachine({ name: "input" });
 
     await expectServiceError(
       transitionMachine({
         machineId: created.id,
-        ownerId,
         to: "booting" as MachineState,
       }),
       "invalid_input",
     );
+    await expectServiceError(createMachine({ name: "   " }), "invalid_input");
     await expectServiceError(
-      createMachine({ ownerId, name: "   " }),
+      createMachine({ name: 42 as unknown as string }),
       "invalid_input",
     );
     await expectServiceError(
-      createMachine({ ownerId: "  ", name: "blank-owner" }),
+      transitionMachine({
+        machineId: 42 as unknown as string,
+        to: "starting",
+      }),
+      "invalid_input",
+    );
+    await expectServiceError(
+      transitionMachine({
+        machineId: created.id,
+        to: 42 as unknown as MachineState,
+      }),
       "invalid_input",
     );
   });
 
   test("database functions reject non-owners, unknown states, and revoked machines", async () => {
-    const created = await createMachine({ ownerId, name: "direct" });
+    const created = await createMachine({ name: "direct" });
 
     const { error: nonOwner } = await getAdmin().rpc("transition_machine", {
       p_machine_id: created.id,
@@ -337,7 +343,7 @@ describe.skipIf(!RUN)("machine lifecycle service", () => {
     });
     expect(unknownState?.code).toBe("22023");
 
-    await transitionMachine({ machineId: created.id, ownerId, to: "revoked" });
+    await transitionMachine({ machineId: created.id, to: "revoked" });
 
     const { error: afterRevoke } = await getAdmin().rpc("transition_machine", {
       p_machine_id: created.id,
