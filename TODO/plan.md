@@ -168,7 +168,7 @@ Each task ships as its own small PR off `main`, merged before the next.
   - **Done:** PR merged after the full loop, including UI review; checkbox
     ticked in the task PR before merge.
 
-- [ ] **1.6 Machine lifecycle + audit**
+- [x] **1.6 Machine lifecycle + audit**
   - **Branch:** `feat/p1-06-lifecycle`
   - **Build:** Domain module `src/lib/machines/lifecycle.ts` and server service
     `src/lib/machines/service.ts`. States: `pending, starting, running,
