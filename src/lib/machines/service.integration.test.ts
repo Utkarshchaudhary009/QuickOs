@@ -17,15 +17,19 @@ mock.module("@/lib/auth/require-user", () => ({
 const { MachineServiceError, createMachine, transitionMachine } = await import(
   "./service"
 );
+const { transitionMachineAsMachine, transitionMachineAsSystem } = await import(
+  "./server-transitions"
+);
 
 const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 const ownerId = `itest-owner-${suffix}`;
 const otherId = `itest-other-${suffix}`;
-const runner = { kind: "system", name: "runner" } as const;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 let admin: SupabaseClient | null = null;
 let counter = 0;
+
+type TransitionInput = Parameters<typeof transitionMachine>[0];
 
 function getAdmin(): SupabaseClient {
   if (!admin) {
@@ -95,7 +99,11 @@ async function createInState(state: Exclude<MachineState, "revoked">) {
   counter += 1;
   const created = await createMachine({ name: `machine-${state}-${counter}` });
   for (const to of PATHS[state]) {
-    await transitionMachine({ machineId: created.id, to, actor: runner });
+    await transitionMachineAsSystem({
+      machineId: created.id,
+      to,
+      systemName: "runner",
+    });
   }
   return created.id;
 }
@@ -159,21 +167,20 @@ describe.skipIf(!RUN)("machine lifecycle service", () => {
   test("walks the allowed transitions and records each audit row", async () => {
     const created = await createMachine({ name: "walk" });
 
-    await transitionMachine({
+    await transitionMachineAsMachine({
       machineId: created.id,
       to: "starting",
-      actor: { kind: "machine", machineId: created.id },
     });
-    await transitionMachine({
+    await transitionMachineAsSystem({
       machineId: created.id,
       to: "running",
-      actor: runner,
+      systemName: "runner",
     });
     await transitionMachine({ machineId: created.id, to: "stopping" });
-    await transitionMachine({
+    await transitionMachineAsSystem({
       machineId: created.id,
       to: "stopped",
-      actor: runner,
+      systemName: "runner",
     });
 
     const machine = await loadMachine(created.id);
@@ -206,7 +213,7 @@ describe.skipIf(!RUN)("machine lifecycle service", () => {
     expect(await loadAudit(created.id)).toHaveLength(1);
   });
 
-  test("rejects transitions from a non-owner user", async () => {
+  test("rejects non-owner user transitions even with a forged server actor", async () => {
     const created = await createMachine({ name: "tenant" });
 
     currentUserId = otherId;
@@ -218,9 +225,9 @@ describe.skipIf(!RUN)("machine lifecycle service", () => {
       await expectServiceError(
         transitionMachine({
           machineId: created.id,
-          to: "starting",
-          actor: { kind: "user", userId: otherId },
-        }),
+          to: "revoked",
+          actor: { kind: "system", name: "runner" },
+        } as unknown as TransitionInput),
         "not_found",
       );
     } finally {
@@ -229,31 +236,48 @@ describe.skipIf(!RUN)("machine lifecycle service", () => {
 
     const machine = await loadMachine(created.id);
     expect(machine.state).toBe("pending");
+    expect(await loadAudit(created.id)).toHaveLength(1);
   });
 
-  test("rejects a user actor that does not match the authenticated user", async () => {
-    const created = await createMachine({ name: "actor" });
+  test("user transitions ignore a forged server actor and record the user", async () => {
+    const created = await createMachine({ name: "forged" });
 
-    await expectServiceError(
-      transitionMachine({
+    await transitionMachine({
+      machineId: created.id,
+      to: "starting",
+      actor: { kind: "machine", machineId: created.id },
+    } as unknown as TransitionInput);
+
+    const audit = await loadAudit(created.id, "machine_starting");
+    expect(audit).toHaveLength(1);
+    expect(audit[0]?.actor).toBe(ownerId);
+  });
+
+  test("server transitions derive the owner from the stored machine", async () => {
+    const created = await createMachine({ name: "server-path" });
+
+    currentUserId = otherId;
+    try {
+      await transitionMachineAsSystem({
         machineId: created.id,
         to: "starting",
-        actor: { kind: "user", userId: otherId },
-      }),
-      "unauthorized",
+        systemName: "runner",
+      });
+      await transitionMachineAsMachine({
+        machineId: created.id,
+        to: "running",
+      });
+    } finally {
+      currentUserId = ownerId;
+    }
+
+    const machine = await loadMachine(created.id);
+    expect(machine.state).toBe("running");
+    expect((await loadAudit(created.id, "machine_starting"))[0]?.actor).toBe(
+      "system:runner",
     );
-  });
-
-  test("rejects a machine actor that does not match the machine", async () => {
-    const created = await createMachine({ name: "machine-actor" });
-
-    await expectServiceError(
-      transitionMachine({
-        machineId: created.id,
-        to: "starting",
-        actor: { kind: "machine", machineId: otherId },
-      }),
-      "unauthorized",
+    expect((await loadAudit(created.id, "machine_running"))[0]?.actor).toBe(
+      `machine:${created.id}`,
     );
   });
 
@@ -270,10 +294,10 @@ describe.skipIf(!RUN)("machine lifecycle service", () => {
     for (const state of states) {
       const machineId = await createInState(state);
 
-      const revoked = await transitionMachine({
+      const revoked = await transitionMachineAsSystem({
         machineId,
         to: "revoked",
-        actor: runner,
+        systemName: "runner",
       });
       expect(revoked.state).toBe("revoked");
 
@@ -286,7 +310,11 @@ describe.skipIf(!RUN)("machine lifecycle service", () => {
       expect(audit[0]?.metadata).toEqual({ from: state, to: "revoked" });
 
       await expectServiceError(
-        transitionMachine({ machineId, to: "starting", actor: runner }),
+        transitionMachineAsSystem({
+          machineId,
+          to: "starting",
+          systemName: "runner",
+        }),
         "invalid_transition",
       );
       expect((await loadMachine(machineId)).state).toBe("revoked");
@@ -319,6 +347,21 @@ describe.skipIf(!RUN)("machine lifecycle service", () => {
       transitionMachine({
         machineId: created.id,
         to: 42 as unknown as MachineState,
+      }),
+      "invalid_input",
+    );
+    await expectServiceError(
+      transitionMachineAsSystem({
+        machineId: created.id,
+        to: "starting",
+        systemName: "  ",
+      }),
+      "invalid_input",
+    );
+    await expectServiceError(
+      transitionMachineAsMachine({
+        machineId: 42 as unknown as string,
+        to: "starting",
       }),
       "invalid_input",
     );
