@@ -93,7 +93,7 @@ Each task ships as its own small PR off `main`, merged before the next.
   - **Done:** PR merged after the full `AGENTS.md` loop; checkbox ticked in
     the task PR before merge.
 
-- [ ] **1.3 Supabase schema v1**
+- [x] **1.3 Supabase schema v1**
   - **Branch:** `feat/p1-03-schema`
   - **Build:** `supabase/config.toml` + one migration for only:
     - `profiles(clerk_user_id text pk, created_at timestamptz not null default
@@ -127,15 +127,19 @@ Each task ships as its own small PR off `main`, merged before the next.
     - `profiles` select: `clerk_user_id = auth.jwt()->>'sub'`.
     - `machines` select: `owner_id = auth.jwt()->>'sub'` (owner_id references
       `profiles.clerk_user_id`).
-    - `audit_logs` select: `actor = auth.jwt()->>'sub'`.
+    - `audit_logs` select: `actor = auth.jwt()->>'sub'` OR the row targets a
+      machine owned by that `sub` (`target` = machine UUID text).
     - No insert/update/delete policies for `anon` or `authenticated`; grant
       `select` and revoke `insert/update/delete` from those roles. Service role
       keeps writes and bypasses RLS; the server uses it only after authz.
 
     Add `supabase/tests/tenant_isolation.test.sql`: 2 profiles, 2 machines,
-    2 audit rows; assert each user sees exactly their own rows, 0 cross-tenant;
-    client insert/update/delete fails; service role can write. Enable the
-    `pgtap` extension in the test setup.
+    3 audit rows (own actor, other actor, owned-machine lifecycle actor);
+    assert each user sees only their own plus owned-machine audit rows, 0
+    cross-tenant; client insert/update/delete fails; service role can write.
+    Enable the `pgtap` extension in the test setup and prove policies with
+    synthetic `request.jwt.claims`; real Clerk session-token forwarding is out
+    of scope until Clerk is wired.
   - **Out of scope:** Clerk wiring, app code, CI DB job, other tables.
   - **Verify:** `bunx supabase test db` green; show TAP output and `\dp`
     policies.
@@ -180,7 +184,8 @@ Each task ships as its own small PR off `main`, merged before the next.
     row, validates the transition, rejects revoked/unknown transitions,
     updates `state`/`revoked_at`, and inserts `audit_logs` (`actor` = Clerk
     `sub` for user actions; `machine:<id>` or `system:<name>` for server
-    actions). Grant execute to `service_role` only. Service enforces owner
+    actions; `target` = machine UUID text for machine lifecycle audits).
+    Grant execute to `service_role` only. Service enforces owner
     authz before using the service role, and creating a machine inserts
     `pending` plus an audit row.
   - **Out of scope:** UI, API routes, real start/stop, timers, runner, retry/
