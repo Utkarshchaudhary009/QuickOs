@@ -93,7 +93,7 @@ Each task ships as its own small PR off `main`, merged before the next.
   - **Done:** PR merged after the full `AGENTS.md` loop; checkbox ticked in
     the task PR before merge.
 
-- [ ] **1.3 Supabase schema v1**
+- [x] **1.3 Supabase schema v1**
   - **Branch:** `feat/p1-03-schema`
   - **Build:** `supabase/config.toml` + one migration for only:
     - `profiles(clerk_user_id text pk, created_at timestamptz not null default
