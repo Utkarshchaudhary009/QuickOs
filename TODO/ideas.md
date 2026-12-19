@@ -1,7 +1,8 @@
 # TODO/ideas.md — vision and future ideas
 
-> Open only when the user explicitly asks for vision or future ideas. Current
-> work lives in `execute.md`.
+> Unplanned bucket: vision, future ideas, and hard limits. Open only when the
+> user explicitly asks for vision or future ideas. Planned work lives in
+> `plan.md`; current task lives in `execute.md`.
 
 ## One-liner
 

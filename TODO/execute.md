@@ -1,94 +1,41 @@
-# TODO/execute.md — nearest milestone & current work
+# TODO/execute.md — current task
 
-> Check this file first. Only work on the current milestone until its exit gate
-> passes. Mark checkboxes only after verifying.
+> One task at a time. Finish, verify, and merge the current task's PR before
+> starting the next. Plan (phases/tasks/gates/stack): `plan.md`.
 
-## Current milestone — Phase 1: Control Plane Foundation
+## Current: Task 1.1 — Scaffold (Phase 1: Control Plane Foundation)
 
-- **Branch:** `feat/control-plane-auth` (via PR with required checks)
-- **Status:** Not started. Experimental spike code and branches were removed;
-  the repo is ready for the production foundation.
-- **Goal:** production-grade accounts, tenant isolation, and machine lifecycle
-  authority before any runtime or tunnel work.
+**Goal:** a green Next.js 16.5.3 / React 19.3.1 app with strict TypeScript,
+Tailwind 4.3.5, Biome 2.6.11, Bun scripts, and a `bun test` smoke test.
 
-### Checklist
+**Branch:** `feat/p1-01-scaffold` off up-to-date `main`.
 
-- [ ] Scaffold the app stack: Next.js 16.5.3, React 19.3.1, TypeScript 5.9
-      (strict), Tailwind 4.3.5, Biome 2.6.11, Node 24.
-- [ ] CI (`ci.yml`) on pull requests: lint, typecheck, unit tests, build;
-      require green checks on `main` before merge.
-- [ ] Root `AGENTS.md` and contributor workflow: deterministic checks first
-      (types, lint rules, tests, CI), small PRs, minimal prose, no comments
-      unless explaining non-obvious constraints.
-- [ ] Clerk authentication (Core 3 patterns) with protected routes and server
-      helpers; no auth logic in client-only state.
-- [ ] Supabase schema + migrations: users/profiles, machines, env bundles,
-      snapshots, tunnels, audit logs, quotas; RLS via `auth.jwt() ->> 'sub'`.
-- [ ] pgTAP RLS tests proving 0 cross-tenant reads/writes; server-side
-      mutations only; no service-role key in the browser.
-- [ ] Machine state machine (`stopped → starting → running → stopping → error`)
-      and kill switch, covered by unit tests.
-- [ ] `.env.example` and setup docs for Clerk + Supabase credentials.
-- [ ] Product README with architecture, local development, and security model.
+- [ ] Add `package.json` with pinned versions and scripts: `dev`, `build`,
+      `start`, `lint`, `typecheck`, `test`.
+- [ ] Add the Next.js app (`src/app`), strict `tsconfig.json`, Tailwind 4.3.5
+      (`@tailwindcss/postcss` + `@import "tailwindcss";`), and `biome.json`.
+- [ ] Add one small pure module used by the page and its `bun test` smoke test.
+- [ ] `bun install`; `bun run lint`, `bun run typecheck`, `bun test`,
+      `bun run build` pass.
+- [ ] Run `bun run dev`, open `/`, confirm 200 and the scaffold heading.
+- [ ] Spawn a fresh read-only bug-hunt subagent on the diff; fix reproduced
+      findings, dismiss the rest in writing.
+- [ ] Open a non-draft PR: problem, fix, `Verification:` note with gate output
+      and the dev smoke.
+- [ ] Babysit only checks/comments newer than the last push; verify/fix real
+      findings; dismiss false positives in writing.
+- [ ] Tick Task 1.1 in `plan.md` and replace this file with Task 1.2 (CI)
+      from `plan.md`.
+- [ ] Merge when required checks are green and findings are resolved.
 
-### Exit gate G1
+**Out of scope:** CI, Clerk, Supabase, database, real UI, deploy.
 
-- CI lint, typecheck, test, and build green on the PR.
-- Clerk + Supabase wiring works with test credentials.
-- RLS + pgTAP tests prove tenant isolation.
-- Machine state machine and kill switch tested.
-- No plaintext secrets in repo, client bundle, or logs.
+**Done when:** all four gates pass from a clean checkout, the dev smoke passes,
+Task 1.1 is ticked in `plan.md`, the PR is merged, and this file points to
+Task 1.2.
 
-## Engineering standards
+## Next
 
-- Make the easy path the correct path with deterministic controls: strict
-  types, lint boundaries, tests, and CI before adding rules prose.
-- Fix recurring agent failure modes with a lint rule, architecture change, or
-  test rather than bloating instructions.
-- Keep changes small, reviewable, and verified; never merge with red checks.
-- Do not commit secrets or real credentials; `.env.example` only.
-- No code comments unless they explain a non-obvious why.
-
-## Roadmap
-
-| # | Phase | Branch | Depends on | Exit gate |
-|---|---|---|---|---|
-| 1 | Control Plane Foundation | `feat/control-plane-auth` | — | G1 |
-| 2 | OIDC Bootstrap API | `feat/oidc-bootstrap` | P1 | G2 |
-| 3 | Workflow Template & Repo Connect | `feat/repo-workflow` | P2 | G3 |
-| 4 | Secrets & Env Broker | `feat/secrets-broker` | P2 | G4 |
-| 5 | Runner Agent, Tunnel & Self-Chain | `feat/runner-tunnel` | P3, P4 | G5 |
-| 6 | Snapshots & Persistent State | `feat/snapshots` | P5 | G6 |
-| 7 | Dashboard UX & Open Flow | `feat/dashboard-ux` | P1, P5, P6 | G7 |
-| 8 | Hardening & Design-Partner Beta | `feat/beta-hardening` | all | G8 |
-| 9 | Portable Runtime Bridge (fallback) | `feat/byo-runtime-bridge` | P5 | G9 |
-
-### Gate detail
-
-- **G1:** Clerk + Supabase schema/RLS/pgTAP green; 0 cross-tenant; machine
-  state machine + kill switch.
-- **G2:** bootstrap verification tests pass for valid/expired/wrong-aud/
-  wrong-repo/wrong-workflow/replayed JWT; short-lived tokens only.
-- **G3:** repo connect → workflow committed → dispatch → OIDC bootstrap 200;
-  uninstall revokes immediately.
-- **G4:** envelope crypto in place; no plaintext at rest/logs; audited reveal;
-  env returned only to matching machine/repo/workflow.
-- **G5:** Start → job boots → live tunnel on dashboard → gated Open works →
-  overlap handoff → stop/revoke effective.
-- **G6:** crash → restore latest complete snapshot; restore drill 10/10
-  < 5 min; cache/artifacts vs R2+restic comparison written.
-- **G7:** 5-user walkthrough passes; empty/error/loading states; basic a11y +
-  mobile.
-- **G8:** security/abuse/rate-limit pass; drills pass; 2–5 design partners use
-  it; go/no-go memo.
-- **G9:** same flow on a non-Actions box with 80%+ reuse; Actions path can be
-  disabled by one flag.
-
-## Stack (locked once scaffolded)
-
-Next.js 16.5.3 · React 19.3.1 · TypeScript 5.9.x · Tailwind 4.3.5 ·
-Clerk `@clerk/nextjs` 7.15.3 · Supabase JS 2.120.1 + SSR 0.12.7 · Biome 2.6.11 ·
-cloudflared 2026.12.2 · code-server 4.151.0 · restic 0.20.0 · Node 24.
-
-Gates once app exists: `npm run lint`, `npm run typecheck`, `npm test`,
-`npm run build`.
+1. Task 1.2 — CI on PRs (`.github/workflows/ci.yml`).
+2. Task 1.3 — Supabase schema v1.
+3. Full Phase 1/2 plan: `plan.md`.
