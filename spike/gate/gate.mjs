@@ -18,6 +18,7 @@ const SESSION_TTL_MS = Number(process.env.GATE_SESSION_TTL_MS || 60 * 60 * 1000)
 const COOKIE_NAME = process.env.GATE_COOKIE_NAME || 'qos_session';
 const SECURE_COOKIE = process.env.GATE_SECURE_COOKIE !== '0';
 const MAX_SESSIONS = Number(process.env.GATE_MAX_SESSIONS || 64);
+const GENERATION = Number(process.env.GATE_GENERATION || 0);
 
 function sha256(value) {
   return crypto.createHash('sha256').update(String(value)).digest();
@@ -184,6 +185,19 @@ const server = http.createServer((req, res) => {
       `[gate] ${req.method} ${pathname} -> ${res.statusCode} (${Date.now() - startedAt}ms)`,
     );
   });
+
+  // Non-sensitive liveness endpoint for external overlap probing. It reveals
+  // only gate liveness/generation and never proxies to the upstream.
+  if (pathname === '/healthz') {
+    res.writeHead(200, {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store',
+    });
+    res.end(
+      JSON.stringify({ ok: true, service: 'gate', generation: GENERATION, ts: Date.now() }) + '\n',
+    );
+    return;
+  }
 
   if (pathname === '/' && ticketParam !== null) {
     if (ticketConsumed || !matchesTicket(ticketParam)) {
