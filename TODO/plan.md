@@ -79,7 +79,7 @@ Each task ships as its own small PR off `main`, merged before the next.
   - **Done:** PR merged after the full `AGENTS.md` loop; checkbox ticked in
     the task PR before merge.
 
-- [ ] **1.2 CI on PRs**
+- [x] **1.2 CI on PRs**
   - **Branch:** `feat/p1-02-ci`
   - **Build:** `.github/workflows/ci.yml` on `pull_request` and `push` to
     `main`: Node 24 + Bun setup, `bun install --frozen-lockfile`,
