@@ -62,7 +62,7 @@ Each task ships as its own small PR off `main`, merged before the next.
 
 ## Phase 1 — Control Plane Foundation (G1)
 
-- [ ] **1.1 Scaffold**
+- [x] **1.1 Scaffold**
   - **Branch:** `feat/p1-01-scaffold`
   - **Build:** `package.json` with pinned Next 16.5.3, React 19.3.1,
     TypeScript 5.9.x, Tailwind 4.3.5, Biome 2.6.11; Node 24 runtime; scripts
