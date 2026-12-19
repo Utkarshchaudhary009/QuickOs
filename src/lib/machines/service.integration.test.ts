@@ -351,6 +351,21 @@ describe.skipIf(!RUN)("machine lifecycle service", () => {
       "invalid_input",
     );
     await expectServiceError(
+      transitionMachine({
+        machineId: "not-a-uuid",
+        to: "starting",
+      }),
+      "invalid_input",
+    );
+    await expectServiceError(
+      transitionMachineAsSystem({
+        machineId: "not-a-uuid",
+        to: "starting",
+        systemName: "runner",
+      }),
+      "invalid_input",
+    );
+    await expectServiceError(
       transitionMachineAsSystem({
         machineId: created.id,
         to: "starting",

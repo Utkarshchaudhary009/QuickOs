@@ -9,6 +9,8 @@ import {
 } from "./lifecycle";
 
 const MACHINE_COLUMNS = "id, owner_id, state, revoked_at";
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export type MachineErrorCode =
   | "invalid_input"
@@ -60,6 +62,10 @@ export function mapDatabaseError(error: DatabaseError): MachineServiceError {
       return new MachineServiceError("invalid_transition", error.message, {
         cause: error,
       });
+    case "22P02":
+      return new MachineServiceError("invalid_input", "Invalid machine id", {
+        cause: error,
+      });
     default:
       return new MachineServiceError("database_error", error.message, {
         cause: error,
@@ -90,6 +96,11 @@ export async function performTransition(
   options: PerformTransitionOptions,
 ): Promise<TransitionResult> {
   const machineId = requireValue(options.machineId, "machineId");
+
+  if (!UUID_PATTERN.test(machineId)) {
+    throw new MachineServiceError("invalid_input", "machineId must be a UUID");
+  }
+
   const to = options.to;
 
   if (!isMachineState(to)) {
