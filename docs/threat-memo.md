@@ -1,9 +1,15 @@
 # Phase 0 threat memo — gated Quick Tunnel on a GitHub Actions runner
 
 Scope: throwaway/private prototype only. No real customer credentials, no
-production data, no public launch. The spike ran in a **public** GitHub repo
-with `workflow_dispatch`, `contents: read`, `id-token: write`, and
-`actions: write` (`actions: write` unused in Phase 0).
+production data, no public launch. The spike ran in a **public** GitHub repo.
+The original runtime spike used `workflow_dispatch`, `contents: read`,
+`id-token: write`, and `actions: write` (`actions: write` unused). The later
+self-chain workflow (`spike-selfchain.yml`) is separate and uses
+`workflow_dispatch` plus **`contents: write` only** (job log:
+`Contents: write`, `Metadata: read`) to publish non-secret live state to the
+isolated `spike-state` branch; `spike-runtime.yml` permissions were not grown.
+A dedicated private test repo was **not** created because the user directed
+work in this public repo only — an explicit risk acceptance, revisited below.
 
 ## Assets at risk
 
@@ -13,46 +19,67 @@ with `workflow_dispatch`, `contents: read`, `id-token: write`, and
 - One-time access ticket and session cookie.
 - Quick Tunnel hostname (capability URL) and tunnel traffic.
 - OIDC claims/contract used later for bootstrap.
+- `spike-state` branch contents (published tunnel URLs, generation, phases,
+  timings, auth booleans, soak summaries — intentionally non-secret and public).
 
 ## Trust boundary
 
 ```
 Internet → Cloudflare Quick Tunnel edge → cloudflared (local) → origin gate
-         (127.0.0.1:18080, requires session) → ttyd (127.0.0.1:17681) → shell
+         (127.0.0.1:18081; session required except /healthz) → loopback upstream
 ```
 
-- Only `cloudflared` talks to the internet; ttyd and the gate bind `127.0.0.1`.
-- The tunnel target is the gate, never ttyd. There is no alternate direct path
-  from the tunnel to ttyd.
+- The self-chain runs used a minimal HTTP+WS echo upstream
+  (`spike/selfchain/serve.mjs`) as a stand-in for the product service; the
+  runtime spike used ttyd. code-server v4.151.0 was separately tested behind the
+  gate on loopback.
+- Only `cloudflared` talks to the internet; the gate and upstream bind
+  `127.0.0.1`. The tunnel target is the gate, never the upstream.
 - The gate is the **only** authentication boundary. If it fails open or the
-  session token leaks, the shell is exposed.
+  session token leaks, the upstream is exposed. This is especially important
+  for code-server, which must run with `--auth none` bound to loopback behind
+  the gate (never exposed directly).
 
 ## Origin gate
 
 Implemented in `spike/gate/gate.mjs`.
 
-- Every HTTP request and every WebSocket `upgrade` is checked. Missing/invalid
+- Every HTTP request and WebSocket `upgrade` is checked except the explicit
+  unauthenticated liveness endpoint `GET /healthz`. `/healthz` returns only
+  `{ok, service, generation, ts}` and never contacts the upstream. Everything
+  else, including `/` and WS upgrades, requires a session; missing/invalid
   session → `401` before any upstream connection (verified on loopback and via
-  tunnel; WS included).
+  tunnel, HTTP and WS).
 - Ticket comparison is constant-time (SHA-256 + `timingSafeEqual`).
 - Sessions are random 256-bit opaque tokens held only in memory (max 64, 1 h
   TTL); restarting the process invalidates all sessions.
-- Proxying rewrites the upstream `Host`; the gate does not log query strings,
-  cookies, or ticket values. Logs include method, pathname, status, duration.
+- Proxying rewrites the upstream `Host` to the upstream bind address; the gate
+  does not log query strings, cookies, or ticket values. Logs include method,
+  pathname, status, duration.
+- **code-server origin finding:** because the gate rewrites `Host`, code-server's
+  Host/origin check rejected WebSocket upgrades from the tunnel hostname until
+  launched with `--trusted-origins '*.trycloudflare.com'` (evil origin rejected
+  `403`; no-origin `101`). A broad wildcard is tolerable only for ephemeral
+  random tunnel hosts; production should scope trusted origins to the exact
+  hostname or preserve Host plus an explicit gate-level origin allowlist.
 - Residual risks / Phase 1+ requirements:
   - No rate limiting or lockout yet; add per-IP/global limits on redeem and
     upgrade attempts.
-  - No origin/CSRF check on WebSocket upgrade and no explicit `Origin` allowlist;
-    add for the production gate.
+  - No origin/CSRF check on WebSocket upgrade and no explicit `Origin` allowlist
+    at the gate; code-server has its own check, but the production gate needs
+    one too. Unauthenticated `/healthz` is intentionally non-sensitive; remove
+    it or keep it behind an internal path in production if liveness disclosure
+    is undesirable.
   - No persistent audit trail or session revocation API beyond process exit.
   - Single ticket per process is sufficient for the spike; production should
     support short-lived, single-use tickets per user/session and a bounded store.
-  - ttyd (and later T3 Code/code-server) runs as the runner user with access to
-    the workspace. `actions/checkout` persisted auth in `.git/config` by default
-    in this spike, and Actions also exposes the OIDC request token to job steps.
-    Gate compromise could therefore reach repo/OIDC credentials. For production:
-    do not persist checkout credentials, run the service as a dedicated
-    low-privilege user, strip token-bearing env, and isolate workspace secrets.
+  - The upstream (ttyd, code-server, or later T3 Code) runs as the runner user
+    with access to the workspace. `actions/checkout` persisted auth in
+    `.git/config` by default in this spike, and Actions also exposes the OIDC
+    request token to job steps. Gate compromise could therefore reach
+    repo/OIDC credentials. For production: do not persist checkout credentials,
+    run the service as a dedicated low-privilege user, strip token-bearing env,
+    and isolate workspace secrets.
 
 ## Ticket and cookie handling
 
@@ -71,8 +98,10 @@ Implemented in `spike/gate/gate.mjs`.
     origin checks and possibly `__Host-` cookie prefix in production.
   - Cookies are in-memory only: no cross-instance sharing, no explicit logout
     endpoint in the spike (process exit/restart revokes).
-  - No secret values in logs was verified by pattern scan of the run log and
-    artifacts (no JWT, PAT, ticket, or session-cookie patterns found).
+  - No secret values in logs/state was verified by pattern scan of both
+    self-chain run logs, artifacts, and the `spike-state` branch (no JWT, PAT,
+    ticket, or session-cookie patterns found in the self-chain evidence; the
+    original run scan was also clean).
 
 ## OIDC claim pinning expectations
 
@@ -99,8 +128,11 @@ Implemented in `spike/gate/gate.mjs`.
 - Quick Tunnel is **public to anyone with the hostname**. The origin auth gate
   is mandatory and the service must stay on loopback.
 - The hostname is a de facto capability: it is unauthenticated at Cloudflare and
-  appears in public-run logs/artifacts in this repo. Keep run artifacts private
-  or treat URLs as burned after the run; the spike's URLs die with the job.
+  appears in public-run logs/artifacts and the public `spike-state` branch in
+  this repo. Keep run artifacts private or treat URLs as burned after the run;
+  the spike's URLs die with the job. The self-chain publishes tunnel URLs to
+  `spike-state` so an external orchestrator can probe and dispatch the successor;
+  this is a deliberate capability-URL disclosure to test overlap.
 - Cloudflare terminates TLS at its edge, so traffic between Cloudflare and the
   local `cloudflared` is encrypted but Cloudflare can see tunneled content.
   Local `cloudflared → gate → ttyd` is loopback plaintext. Do not tunnel
@@ -118,7 +150,18 @@ Implemented in `spike/gate/gate.mjs`.
 
 - Run logs and artifacts are public because the repository is public. Only
   non-secret claim samples and ephemeral tunnel state were uploaded.
+- `spike-state` is a separate public orphan branch with only
+  `state/README.md` and per-generation `state/gen-<N>-{start,tunnel,healthy,done}.json`
+  files (generation, phase, run IDs, timestamp, tunnel URL, timings, auth
+  pass/fail, bounded soak summary). No tickets, cookies, session tokens, OIDC
+  tokens, or environment values are written there. The workflow's scope is
+  `contents: write` only; no other workflow received that permission.
 - The ticket file is removed before upload and excluded by `.gitignore`
   (`spike/.run/`). Do not commit `.run/`, logs, env files, or real secrets.
+- Bounded soak/load tests were deliberately small (60 s single WSS, 35 s with
+  3 × 500 ms clients = 211 requests, 500 ms external health probes for ~166 s)
+  to prove persistence/overlap without abuse or material cost.
 - Recommended before design-partner use: move to a private repo/account, shorten
-  artifact retention, and add an automated pre-upload secret scan.
+  artifact retention, and add an automated pre-upload secret scan. The
+  public-repo exception here was user-directed and is not a template for
+  production.
