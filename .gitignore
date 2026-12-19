@@ -4,14 +4,14 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 
-# Local spike run state (contains the ephemeral ticket while running)
-spike/.run/
-*.log
+.next/
+out/
+dist/
+coverage/
 
 .env
 .env.*
 !.env.example
 
-coverage/
-dist/
+*.log
 .DS_Store

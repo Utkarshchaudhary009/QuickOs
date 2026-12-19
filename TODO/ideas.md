@@ -17,16 +17,15 @@ whole environment. People keep `.env` files in Slack, duplicate secrets across
 Actions/Codespaces/Dependabot stores, and lose setup work whenever a runner is
 replaced.
 
-## Current exploration (constraints chosen for now)
+## Runtime constraints to design around
 
-- GitHub Actions runner as runtime (6h job cap, ephemeral VM, ~4 vCPU/16GB/14GB
-  SSD, no inbound ports, public-repo pool).
-- Cloudflare Quick Tunnels (random URL, public, dev-only; origin auth gate
-  required).
-- Known risk: GitHub's Additional Product Terms prohibit using Actions as a
-  remote desktop / provisioning remote desktop services; Cloudflare Quick
-  Tunnels are testing-only. Keep this as a private experiment and stay ready to
-  flip to a BYO-VPS runtime.
+- Ephemeral runtime workers: 6h job cap, wiped filesystem, no inbound ports.
+- User-facing access is outbound-tunnel only: auth gate in front, loopback
+  services, rotating tunnel URLs with stale/revoked states.
+- Storage split: metadata in Postgres with RLS, durable files in object
+  storage, code in Git, fast scratch on the runner.
+- Keep runtime logic in a portable agent + HTTP APIs so the same product can
+  run on managed boxes or a user's own VPS.
 
 ## Product shape
 
