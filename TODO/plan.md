@@ -121,7 +121,7 @@ Each task ships as its own small PR off `main`, merged before the next.
   - **Done:** PR merged after the full `AGENTS.md` loop; checkbox ticked in
     the task PR before merge.
 
-- [ ] **1.4 RLS + pgTAP tenant isolation**
+- [x] **1.4 RLS + pgTAP tenant isolation**
   - **Branch:** `feat/p1-04-rls`
   - **Build:** Enable RLS on all three tables. Policies:
     - `profiles` select: `clerk_user_id = auth.jwt()->>'sub'`.
