@@ -133,10 +133,6 @@ describe.skipIf(!RUN)("machine lifecycle service", () => {
     if (ids.length > 0) {
       await admin.from("audit_logs").delete().in("target", ids);
     }
-    await admin
-      .from("audit_logs")
-      .delete()
-      .in("actor", [ownerId, otherId, `system:runner`]);
     await admin.from("machines").delete().in("owner_id", [ownerId, otherId]);
     await admin
       .from("profiles")
