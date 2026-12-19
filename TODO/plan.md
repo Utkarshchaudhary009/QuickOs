@@ -148,7 +148,7 @@ Each task ships as its own small PR off `main`, merged before the next.
   - **Done:** PR merged after the full `AGENTS.md` loop; checkbox ticked in
     the task PR before merge.
 
-- [ ] **1.5 Clerk auth + lazy profile**
+- [x] **1.5 Clerk auth + lazy profile**
   - **Branch:** `feat/p1-05-clerk`
   - **Build:** `@clerk/nextjs@7.15.3`; `@supabase/supabase-js@2.120.1` +
     `@supabase/ssr@0.12.7`; `ClerkProvider`; `clerkMiddleware` with protected

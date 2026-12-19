@@ -9,6 +9,7 @@ coverage/
 .env
 .env.*
 !.env.example
+.clerk/
 
 *.log
 .DS_Store
