@@ -299,7 +299,7 @@ Each task ships as its own small PR off `main`, merged before the next.
   - **Done:** PR merged after the full `AGENTS.md` loop; checkbox ticked in
     the task PR before merge.
 
-- [ ] **2.5 Replay race + full G2 matrix**
+- [x] **2.5 Replay race + full G2 matrix**
   - **Branch:** `feat/p2-05-g2-matrix`
   - **Build:** Integration test that fires 10 concurrent requests with the
     same `jti` against the route/DB and asserts exactly one 200, the rest 401,
