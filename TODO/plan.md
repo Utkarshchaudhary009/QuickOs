@@ -278,7 +278,7 @@ Each task ships as its own small PR off `main`, merged before the next.
   - **Done:** PR merged after the full `AGENTS.md` loop; checkbox ticked in
     the task PR before merge.
 
-- [ ] **2.4 POST /api/bootstrap**
+- [x] **2.4 POST /api/bootstrap**
   - **Branch:** `feat/p2-04-bootstrap-route`
   - **Build:** `src/app/api/bootstrap/route.ts`, Node runtime, POST only. Keep
     it outside Clerk-protected matchers; it uses GitHub OIDC only. Bearer
