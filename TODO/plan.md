@@ -198,7 +198,7 @@ Each task ships as its own small PR off `main`, merged before the next.
   - **Done:** PR merged after the full `AGENTS.md` loop; checkbox ticked in
     the task PR before merge.
 
-- [ ] **1.7 Minimal protected machine UI**
+- [x] **1.7 Minimal protected machine UI**
   - **Branch:** `feat/p1-07-machine-ui`
   - **Build:** Protected `/app` page: machine list (name, state, revoked flag,
     timestamps), create form (name only), revoke kill switch. Server actions

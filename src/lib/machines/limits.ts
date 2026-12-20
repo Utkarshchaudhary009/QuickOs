@@ -1,0 +1,1 @@
+export const MAX_MACHINE_NAME_LENGTH = 120;

@@ -1,8 +1,9 @@
 import { auth } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
+import { cache } from "react";
 import { ensureProfileForUser } from "@/lib/profiles/profile-store";
 
-export async function requireUser(): Promise<string> {
+export const requireUser = cache(async (): Promise<string> => {
   const { userId } = await auth();
 
   if (!userId) {
@@ -11,4 +12,4 @@ export async function requireUser(): Promise<string> {
 
   await ensureProfileForUser(userId);
   return userId;
-}
+});
