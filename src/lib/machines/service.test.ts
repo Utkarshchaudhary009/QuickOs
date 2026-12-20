@@ -76,7 +76,12 @@ describe("listMachines", () => {
       error: { message: "boom", code: "42501" },
     }));
 
-    await expect(listMachines()).rejects.toBeInstanceOf(MachineServiceError);
+    const rejection = listMachines();
+    await expect(rejection).rejects.toBeInstanceOf(MachineServiceError);
+    await expect(rejection).rejects.toMatchObject({
+      code: "not_found",
+      message: "Machine not found for this owner",
+    });
   });
 
   test("propagates unauthenticated requests without querying", async () => {

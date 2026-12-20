@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 
 class FakeMachineServiceError extends Error {
   readonly code: string;
@@ -20,6 +20,7 @@ const transitionMachine = mock(
   }),
 );
 const revalidatePath = mock((_path: string) => {});
+const errorLog = spyOn(console, "error").mockImplementation(() => {});
 
 mock.module("@/lib/machines/service", () => ({
   MachineServiceError: FakeMachineServiceError,
@@ -42,6 +43,7 @@ beforeEach(() => {
   createMachine.mockClear();
   transitionMachine.mockClear();
   revalidatePath.mockClear();
+  errorLog.mockClear();
 });
 
 describe("createMachineAction", () => {
@@ -57,10 +59,27 @@ describe("createMachineAction", () => {
     expect(revalidatePath).toHaveBeenCalledWith("/app");
   });
 
-  test("passes an empty name when the field is missing or malformed", async () => {
+  test("maps a missing name to the empty-name error", async () => {
+    createMachine.mockImplementationOnce(async () => {
+      throw new FakeMachineServiceError("invalid_input", "name is required");
+    });
+
     const result = await createMachineAction(null, formData({}));
 
-    expect(result).toEqual({ error: null, name: "" });
+    expect(result).toEqual({ error: "Enter a machine name.", name: "" });
+    expect(createMachine).toHaveBeenCalledWith({ name: "" });
+  });
+
+  test("treats a non-string name field as empty", async () => {
+    createMachine.mockImplementationOnce(async () => {
+      throw new FakeMachineServiceError("invalid_input", "name is required");
+    });
+    const data = new FormData();
+    data.set("name", new File(["x"], "name.txt"));
+
+    const result = await createMachineAction(null, data);
+
+    expect(result).toEqual({ error: "Enter a machine name.", name: "" });
     expect(createMachine).toHaveBeenCalledWith({ name: "" });
   });
 
@@ -130,6 +149,7 @@ describe("createMachineAction", () => {
       error: "Something went wrong. Try again.",
       name: "dev-box",
     });
+    expect(errorLog).toHaveBeenCalledTimes(1);
     expect(revalidatePath).not.toHaveBeenCalled();
   });
 });
@@ -150,8 +170,20 @@ describe("revokeMachineAction", () => {
     expect(revalidatePath).toHaveBeenCalledWith("/app");
   });
 
-  test("passes an empty id when the field is missing or malformed", async () => {
+  test("passes an empty id when the field is missing", async () => {
     await revokeMachineAction(null, formData({}));
+
+    expect(transitionMachine).toHaveBeenCalledWith({
+      machineId: "",
+      to: "revoked",
+    });
+  });
+
+  test("treats a non-string machine id field as empty", async () => {
+    const data = new FormData();
+    data.set("machineId", new File(["x"], "machine.txt"));
+
+    await revokeMachineAction(null, data);
 
     expect(transitionMachine).toHaveBeenCalledWith({
       machineId: "",
@@ -176,19 +208,46 @@ describe("revokeMachineAction", () => {
     expect(revalidatePath).not.toHaveBeenCalled();
   });
 
-  test("returns an error banner and skips refresh on failure", async () => {
+  test("refreshes the list when the machine is missing or already revoked", async () => {
     transitionMachine.mockImplementationOnce(async () => {
       throw new FakeMachineServiceError("not_found", "missing");
     });
 
-    const result = await revokeMachineAction(
+    const notFound = await revokeMachineAction(
       null,
       formData({ machineId: "someone-elses-machine" }),
     );
-
-    expect(result).toEqual({
+    expect(notFound).toEqual({
       error: "Machine not found or you don't have access to it.",
     });
+    expect(revalidatePath).toHaveBeenCalledWith("/app");
+
+    transitionMachine.mockImplementationOnce(async () => {
+      throw new FakeMachineServiceError("invalid_transition", "revoked");
+    });
+
+    const invalid = await revokeMachineAction(
+      null,
+      formData({ machineId: "already-revoked" }),
+    );
+    expect(invalid).toEqual({
+      error: "This machine is already revoked and can't be changed.",
+    });
+    expect(revalidatePath).toHaveBeenCalledTimes(2);
+  });
+
+  test("returns an error banner and skips refresh on unexpected failures", async () => {
+    transitionMachine.mockImplementationOnce(async () => {
+      throw new FakeMachineServiceError("database_error", "boom");
+    });
+
+    const result = await revokeMachineAction(
+      null,
+      formData({ machineId: "machine-id" }),
+    );
+
+    expect(result).toEqual({ error: "Something went wrong. Try again." });
+    expect(errorLog).toHaveBeenCalledTimes(1);
     expect(revalidatePath).not.toHaveBeenCalled();
   });
 });

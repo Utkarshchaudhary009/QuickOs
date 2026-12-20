@@ -30,10 +30,12 @@ function userFacingMessage(error: unknown): string {
       case "invalid_input":
         return "Please check your input and try again.";
       case "database_error":
+        console.error("Machine action failed", error);
         return "Something went wrong. Try again.";
     }
   }
 
+  console.error("Machine action failed", error);
   return "Something went wrong. Try again.";
 }
 
@@ -82,6 +84,12 @@ export async function revokeMachineAction(
     });
   } catch (error) {
     unstable_rethrow(error);
+    if (
+      error instanceof MachineServiceError &&
+      (error.code === "invalid_transition" || error.code === "not_found")
+    ) {
+      revalidatePath("/app");
+    }
     return { error: userFacingMessage(error) };
   }
 

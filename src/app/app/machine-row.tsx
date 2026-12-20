@@ -1,21 +1,8 @@
 "use client";
 
-import { unstable_rethrow } from "next/navigation";
 import { useActionState, useEffect, useRef, useState } from "react";
-import { type RevokeActionState, revokeMachineAction } from "./actions";
+import { submitRevokeAction } from "./action-wrappers";
 import { ErrorBanner } from "./error-banner";
-
-async function submitRevokeAction(
-  previousState: RevokeActionState | null,
-  formData: FormData,
-): Promise<RevokeActionState> {
-  try {
-    return await revokeMachineAction(previousState, formData);
-  } catch (error) {
-    unstable_rethrow(error);
-    return { error: "Something went wrong. Try again." };
-  }
-}
 
 type MachineRowProps = {
   machine: {
