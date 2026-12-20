@@ -369,6 +369,74 @@ function readOptionalDate(
   return value;
 }
 
+function readOptionalIdentifier(
+  payload: Record<string, unknown>,
+  name: string,
+): string | null {
+  const value = payload[name];
+
+  if (value === undefined) {
+    return null;
+  }
+
+  if (typeof value === "number" && Number.isSafeInteger(value) && value >= 0) {
+    return String(value);
+  }
+
+  if (typeof value === "string" && /^[0-9]+$/.test(value)) {
+    return value;
+  }
+
+  throw new GithubOidcError("invalid_claims", `Invalid claim: ${name}`);
+}
+
+function splitRepository(repository: string): {
+  owner: string;
+  name: string;
+} | null {
+  const separator = repository.indexOf("/");
+
+  if (
+    separator <= 0 ||
+    separator !== repository.lastIndexOf("/") ||
+    separator === repository.length - 1
+  ) {
+    return null;
+  }
+
+  return {
+    owner: repository.slice(0, separator),
+    name: repository.slice(separator + 1),
+  };
+}
+
+function subjectMatchesRepository(
+  payload: Record<string, unknown>,
+  sub: string,
+  repository: string,
+): boolean {
+  if (sub.startsWith(`repo:${repository}:`)) {
+    return true;
+  }
+
+  const parts = splitRepository(repository);
+
+  if (parts === null) {
+    return false;
+  }
+
+  const ownerId = readOptionalIdentifier(payload, "repository_owner_id");
+  const repositoryId = readOptionalIdentifier(payload, "repository_id");
+
+  if (ownerId === null || repositoryId === null) {
+    return false;
+  }
+
+  return sub.startsWith(
+    `repo:${parts.owner}@${ownerId}/${parts.name}@${repositoryId}:`,
+  );
+}
+
 function validateClaims(
   payload: Record<string, unknown>,
   expected: ExpectedClaims,
@@ -422,7 +490,7 @@ function validateClaims(
     );
   }
 
-  if (!sub.startsWith(`repo:${repository}:`)) {
+  if (!subjectMatchesRepository(payload, sub, repository)) {
     throw new GithubOidcError(
       "wrong_subject",
       "Token subject does not match its repository",

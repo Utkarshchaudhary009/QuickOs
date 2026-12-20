@@ -268,8 +268,11 @@ Each task ships as its own small PR off `main`, merged before the next.
     lookup, one refetch on unknown kid); verify RS256, `iss`, `aud` from
     `QUICKOS_OIDC_AUDIENCE` (default `quickos-bootstrap`), `exp`, `nbf`, `iat`
     with small leeway; check `repository` and `workflow_ref` exact match and
-    `sub` prefix `repo:<repository>:`. Return typed claims (`jti`, `repository`,
-    `workflow_ref`, `sub`, `exp`). Typed errors; never log the token.
+    `sub` prefix `repo:<repository>:` or immutable
+    `repo:<owner>@<owner_id>/<repo>@<repo_id>:` against
+    `repository_owner_id`/`repository_id`. Return typed claims (`jti`,
+    `repository`, `workflow_ref`, `sub`, `exp`). Typed errors; never log the
+    token.
   - **Out of scope:** route, DB, UI.
   - **Verify:** unit tests with fixture keys/JWKS: valid, expired, `nbf`/`iat`
     future, wrong `iss`/`aud`/repo/workflow/sub, unknown `kid`, bad signature,
@@ -311,16 +314,17 @@ Each task ships as its own small PR off `main`, merged before the next.
   - **Done:** PR merged after the full `AGENTS.md` loop; checkbox ticked in
     the task PR before merge.
 
-- [ ] **2.6 G2 verification + live proof**
+- [x] **2.6 G2 verification + live proof**
   - **Branch:** `feat/p2-06-g2`
-  - **Build:** No product code. Run the full matrix and a live check: bind a
-    machine to a scratch repo/workflow you control via SQL/service role (no
-    binding UI yet), run a `workflow_dispatch` job that requests
+  - **Build:** Run the full matrix and a live check: bind a machine to a
+    scratch repo/workflow you control via SQL/service role (no binding UI
+    yet), run a `workflow_dispatch` job that requests
     `audience: quickos-bootstrap`, POST the token to a preview deployment or
-    local tunnel, and capture 200; replay the same token for 401. If
-    preview/live credentials are unavailable, stop and ask; do not mark G2
-    green. Record evidence in the PR body and update `execute.md` to Phase 3
-    planning.
+    local tunnel, and capture 200; replay the same token for 401. Fix the
+    verifier to accept GitHub's immutable `sub` format exposed by the live
+    token. If preview/live credentials are unavailable, stop and ask; do not
+    mark G2 green. Record evidence in the PR body and update `execute.md` to
+    Phase 3 planning.
   - **Out of scope:** Phase 3 repo connect, workflow template, env broker.
   - **Verify:** matrix green; live 200 for the bound repo/workflow; replay 401;
     wrong repo/workflow 401.

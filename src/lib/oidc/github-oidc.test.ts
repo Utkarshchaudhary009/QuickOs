@@ -31,9 +31,12 @@ const ROTATED_KID = "test-key-2";
 const NOW_MS = Date.parse("2026-12-20T12:00:00.000Z");
 const NOW = Math.floor(NOW_MS / 1000);
 const REPOSITORY = "octo/quickos";
+const OWNER_ID = "112180893";
+const REPOSITORY_ID = "1504048891";
 const WORKFLOW_REF =
   "octo/quickos/.github/workflows/bootstrap.yml@refs/heads/main";
 const SUB = `repo:${REPOSITORY}:ref:refs/heads/main`;
+const IMMUTABLE_SUB = `repo:octo@${OWNER_ID}/quickos@${REPOSITORY_ID}:ref:refs/heads/main`;
 
 type FetchMode = "ok" | "http_error" | "network_error" | "invalid_json";
 
@@ -269,6 +272,31 @@ describe("verifyGithubOidcToken success", () => {
     expect(claims.repository).toBe(REPOSITORY);
   });
 
+  test("accepts an immutable subject matching the repository claims", async () => {
+    const token = await signToken({
+      sub: IMMUTABLE_SUB,
+      repository_owner_id: OWNER_ID,
+      repository_id: REPOSITORY_ID,
+    });
+
+    const claims = await verify(token);
+
+    expect(claims).toMatchObject({
+      repository: REPOSITORY,
+      sub: IMMUTABLE_SUB,
+    });
+  });
+
+  test("accepts numeric repository identifiers in an immutable subject", async () => {
+    const token = await signToken({
+      sub: IMMUTABLE_SUB,
+      repository_owner_id: Number(OWNER_ID),
+      repository_id: Number(REPOSITORY_ID),
+    });
+
+    expect(await verify(token)).toMatchObject({ sub: IMMUTABLE_SUB });
+  });
+
   test("exact-matches expected repository and workflow", async () => {
     const token = await signToken();
 
@@ -401,6 +429,78 @@ describe("verifyGithubOidcToken claim checks", () => {
     });
 
     await expectOidcError(verify(token), "wrong_subject", token);
+  });
+
+  test("rejects an immutable subject with mismatched repository identifiers", async () => {
+    const wrongOwner = await signToken({
+      sub: `repo:octo@111/quickos@${REPOSITORY_ID}:ref:refs/heads/main`,
+      repository_owner_id: OWNER_ID,
+      repository_id: REPOSITORY_ID,
+    });
+    const wrongRepository = await signToken({
+      sub: `repo:octo@${OWNER_ID}/quickos@222:ref:refs/heads/main`,
+      repository_owner_id: OWNER_ID,
+      repository_id: REPOSITORY_ID,
+    });
+    const wrongName = await signToken({
+      sub: `repo:other@${OWNER_ID}/quickos@${REPOSITORY_ID}:ref:refs/heads/main`,
+      repository_owner_id: OWNER_ID,
+      repository_id: REPOSITORY_ID,
+    });
+
+    await expectOidcError(verify(wrongOwner), "wrong_subject", wrongOwner);
+    await expectOidcError(
+      verify(wrongRepository),
+      "wrong_subject",
+      wrongRepository,
+    );
+    await expectOidcError(verify(wrongName), "wrong_subject", wrongName);
+  });
+
+  test("rejects an immutable subject without repository identifier claims", async () => {
+    const missingOwnerId = await signToken({
+      sub: IMMUTABLE_SUB,
+      repository_id: REPOSITORY_ID,
+    });
+    const missingRepositoryId = await signToken({
+      sub: IMMUTABLE_SUB,
+      repository_owner_id: OWNER_ID,
+    });
+
+    await expectOidcError(
+      verify(missingOwnerId),
+      "wrong_subject",
+      missingOwnerId,
+    );
+    await expectOidcError(
+      verify(missingRepositoryId),
+      "wrong_subject",
+      missingRepositoryId,
+    );
+  });
+
+  test("rejects malformed repository identifier claims in an immutable subject", async () => {
+    const malformedOwnerId = await signToken({
+      sub: IMMUTABLE_SUB,
+      repository_owner_id: "owner-123",
+      repository_id: REPOSITORY_ID,
+    });
+    const malformedRepositoryId = await signToken({
+      sub: IMMUTABLE_SUB,
+      repository_owner_id: OWNER_ID,
+      repository_id: "repo-123",
+    });
+
+    await expectOidcError(
+      verify(malformedOwnerId),
+      "invalid_claims",
+      malformedOwnerId,
+    );
+    await expectOidcError(
+      verify(malformedRepositoryId),
+      "invalid_claims",
+      malformedRepositoryId,
+    );
   });
 
   test("rejects missing required claims", async () => {
