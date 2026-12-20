@@ -243,7 +243,7 @@ Each task ships as its own small PR off `main`, merged before the next.
   - **Done:** PR merged after the full `AGENTS.md` loop; checkbox ticked in
     the task PR before merge.
 
-- [ ] **2.2 Short-lived machine tokens**
+- [x] **2.2 Short-lived machine tokens**
   - **Branch:** `feat/p2-02-machine-tokens`
   - **Build:** Migration for `machine_tokens(id uuid pk default
     gen_random_uuid(), machine_id uuid not null references machines(id) on
