@@ -230,7 +230,7 @@ Each task ships as its own small PR off `main`, merged before the next.
 
 ## Phase 2 — OIDC Bootstrap API (G2)
 
-- [ ] **2.1 OIDC replay table**
+- [x] **2.1 OIDC replay table**
   - **Branch:** `feat/p2-01-replay-table`
   - **Build:** Migration for `oidc_replays(jti text pk, expires_at timestamptz
     not null, created_at timestamptz not null default now(), check
