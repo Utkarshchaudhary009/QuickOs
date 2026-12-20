@@ -485,6 +485,22 @@ describe("verifyGithubOidcToken signature and key handling", () => {
     expect(fetchCalls).toHaveLength(3);
   });
 
+  test("retries a failed unknown-kid refresh without starting the cooldown", async () => {
+    const valid = await signToken();
+    const unknownKid = await signToken({}, { kid: "missing-kid" });
+
+    expect(await verify(valid)).toMatchObject({ repository: REPOSITORY });
+    expect(fetchCalls).toHaveLength(1);
+
+    fetchMode = "network_error";
+    await expectOidcError(verify(unknownKid), "jwks_fetch_failed", unknownKid);
+    expect(fetchCalls).toHaveLength(2);
+
+    fetchMode = "ok";
+    await expectOidcError(verify(unknownKid), "unknown_key", unknownKid);
+    expect(fetchCalls).toHaveLength(3);
+  });
+
   test("coalesces concurrent unknown-kid refreshes into one JWKS fetch", async () => {
     const valid = await signToken();
     expect(await verify(valid)).toMatchObject({ repository: REPOSITORY });
@@ -549,5 +565,26 @@ describe("verifyGithubOidcToken JWKS caching", () => {
 
     fetchMode = "invalid_json";
     await expectOidcError(verify(token), "jwks_fetch_failed", token);
+  });
+
+  test("does not cache a fetch invalidated by clearing during flight", async () => {
+    const token = await signToken();
+    let release: () => void = () => {};
+    delayedFetchGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+
+    const pending = verify(token);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(fetchCalls).toHaveLength(1);
+
+    clearGithubOidcJwksCache();
+    release();
+
+    expect(await pending).toMatchObject({ repository: REPOSITORY });
+    expect(fetchCalls).toHaveLength(1);
+
+    expect(await verify(token)).toMatchObject({ repository: REPOSITORY });
+    expect(fetchCalls).toHaveLength(2);
   });
 });

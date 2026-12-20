@@ -103,11 +103,13 @@ type ExpectedClaims = {
 let jwksCache: JwksCacheEntry | null = null;
 let jwksFetchInFlight: InFlightJwksFetch | null = null;
 let jwksLastRefetch: JwksRefetchRecord | null = null;
+let jwksCacheGeneration = 0;
 
 export function clearGithubOidcJwksCache(): void {
   jwksCache = null;
   jwksFetchInFlight = null;
   jwksLastRefetch = null;
+  jwksCacheGeneration += 1;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -237,8 +239,11 @@ async function fetchAndCacheJwks(
     return jwksFetchInFlight.promise;
   }
 
+  const generation = jwksCacheGeneration;
   const promise = fetchJwks(url, fetchImpl).then((keys) => {
-    jwksCache = { url, keys, expiresAt: nowMs + ttlMs };
+    if (generation === jwksCacheGeneration) {
+      jwksCache = { url, keys, expiresAt: nowMs + ttlMs };
+    }
     return keys;
   });
   const entry = { url, promise };
@@ -286,9 +291,10 @@ async function refetchJwks(
     return null;
   }
 
+  const keys = await fetchAndCacheJwks(url, fetchImpl, nowMs, ttlMs);
   jwksLastRefetch = { url, at: nowMs };
 
-  return fetchAndCacheJwks(url, fetchImpl, nowMs, ttlMs);
+  return keys;
 }
 
 function matchesAudience(value: unknown, expected: string): boolean {
