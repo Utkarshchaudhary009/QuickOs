@@ -291,8 +291,11 @@ async function refetchJwks(
     return null;
   }
 
+  const generation = jwksCacheGeneration;
   const keys = await fetchAndCacheJwks(url, fetchImpl, nowMs, ttlMs);
-  jwksLastRefetch = { url, at: nowMs };
+  if (generation === jwksCacheGeneration) {
+    jwksLastRefetch = { url, at: nowMs };
+  }
 
   return keys;
 }
