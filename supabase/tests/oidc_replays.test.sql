@@ -2,7 +2,7 @@ create extension if not exists pgtap with schema extensions;
 
 begin;
 
-select plan(10);
+select plan(13);
 
 set local role service_role;
 
@@ -29,6 +29,20 @@ select throws_ok(
   23514,
   null,
   'expires_at must be after created_at'
+);
+
+select throws_ok(
+  $$update public.oidc_replays set expires_at = expires_at + interval '1 minute' where jti = 'replay-1'$$,
+  42501,
+  null,
+  'service_role cannot update replays'
+);
+
+select throws_ok(
+  $$delete from public.oidc_replays where jti = 'replay-1'$$,
+  42501,
+  null,
+  'service_role cannot delete replays'
 );
 
 reset role;
@@ -79,6 +93,19 @@ select is(
   (select count(*) from pg_policies where schemaname = 'public' and tablename = 'oidc_replays'),
   0::bigint,
   'no client policies exist'
+);
+
+select is(
+  (
+    select count(*)
+    from pg_indexes
+    where schemaname = 'public'
+      and tablename = 'oidc_replays'
+      and indexname = 'oidc_replays_expires_at_idx'
+      and indexdef like '%(expires_at)%'
+  ),
+  1::bigint,
+  'expires_at index exists'
 );
 
 select * from finish();
