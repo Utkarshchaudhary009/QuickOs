@@ -15,6 +15,7 @@ export async function submitCreateAction(
   } catch (error) {
     unstable_rethrow(error);
     const submittedName = formData.get("name");
+    console.error("Machine action failed", error);
     return {
       error: "Something went wrong. Try again.",
       name: typeof submittedName === "string" ? submittedName : "",
@@ -30,6 +31,7 @@ export async function submitRevokeAction(
     return await revokeMachineAction(previousState, formData);
   } catch (error) {
     unstable_rethrow(error);
+    console.error("Machine action failed", error);
     return { error: "Something went wrong. Try again." };
   }
 }

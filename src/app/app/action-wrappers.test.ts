@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, mock, test } from "bun:test";
+import { beforeEach, describe, expect, mock, spyOn, test } from "bun:test";
 
 const createMachineAction = mock(
   async (_previous: unknown, _formData: FormData) => ({
@@ -35,9 +35,12 @@ function redirectError(): Error {
   });
 }
 
+const errorLog = spyOn(console, "error").mockImplementation(() => {});
+
 beforeEach(() => {
   createMachineAction.mockClear();
   revokeMachineAction.mockClear();
+  errorLog.mockClear();
 });
 
 describe("submitCreateAction", () => {
@@ -66,6 +69,7 @@ describe("submitCreateAction", () => {
       error: "Something went wrong. Try again.",
       name: "offline-name",
     });
+    expect(errorLog).toHaveBeenCalledTimes(1);
   });
 
   test("uses an empty name when the rejected form value is not a string", async () => {
@@ -79,6 +83,7 @@ describe("submitCreateAction", () => {
       error: "Something went wrong. Try again.",
       name: "",
     });
+    expect(errorLog).toHaveBeenCalledTimes(1);
   });
 
   test("rethrows Next redirect errors", async () => {
@@ -112,6 +117,7 @@ describe("submitRevokeAction", () => {
     await expect(
       submitRevokeAction(null, formData({ machineId: "m-1" })),
     ).resolves.toEqual({ error: "Something went wrong. Try again." });
+    expect(errorLog).toHaveBeenCalledTimes(1);
   });
 
   test("rethrows Next redirect errors", async () => {
