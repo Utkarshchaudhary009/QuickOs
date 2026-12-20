@@ -13,7 +13,7 @@ export const runtime = "nodejs";
 
 const MAX_BODY_BYTES = 1024;
 const AUTHORIZATION_PATTERN =
-  /^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/;
+  /^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/i;
 const NO_STORE_HEADERS = { "cache-control": "no-store" };
 
 function jsonResponse(body: Record<string, string>, status: number): Response {
@@ -113,9 +113,19 @@ export async function POST(request: Request): Promise<Response> {
   try {
     claims = await verifyGithubOidcToken(token);
   } catch (error) {
+    if (
+      error instanceof GithubOidcError &&
+      error.code === "jwks_fetch_failed"
+    ) {
+      logIssuanceFailure(error.code);
+      return serverError();
+    }
+
     if (!(error instanceof GithubOidcError)) {
       logIssuanceFailure("verification_failed");
+      return serverError();
     }
+
     return unauthorized();
   }
 

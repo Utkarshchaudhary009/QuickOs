@@ -2,7 +2,7 @@ create extension if not exists pgtap with schema extensions;
 
 begin;
 
-select plan(21);
+select plan(22);
 
 insert into public.profiles (clerk_user_id) values ('bootstrap_user');
 
@@ -141,6 +141,19 @@ select throws_ok(
   'P0002',
   null,
   'unknown repository cannot issue a token'
+);
+
+select throws_ok(
+  $$select public.issue_bootstrap_token(
+      'jti-wrong-workflow',
+      now() + interval '5 minutes',
+      'octo/ok',
+      'octo/ok/.github/workflows/other.yml@refs/heads/main',
+      repeat('e', 64)
+    )$$,
+  'P0002',
+  null,
+  'matching repository with mismatched workflow_ref cannot issue a token'
 );
 
 select throws_ok(

@@ -82,7 +82,7 @@ function expectNoSecretInLogs(secret: string): void {
   ].flat();
 
   for (const entry of calls) {
-    expect(JSON.stringify(entry ?? null)).not.toContain(secret);
+    expect(Bun.inspect(entry ?? null)).not.toContain(secret);
   }
 }
 
@@ -138,11 +138,23 @@ describe("POST /api/bootstrap", () => {
   });
 
   test.each([
+    "bearer header.payload.signature",
+    "BEARER header.payload.signature",
+  ])("accepts case-insensitive bearer scheme: %s", async (authorization) => {
+    const response = await POST(makeRequest({ authorization }));
+
+    expect(response.status).toBe(200);
+    expect(verifyGithubOidcToken).toHaveBeenCalledWith(
+      "header.payload.signature",
+    );
+    expect(rpc).toHaveBeenCalledTimes(1);
+  });
+
+  test.each([
     "Basic abc",
     "Bearer",
     "Bearer a.b",
     "Bearer a.b.c.d",
-    "bearer a.b.c",
     "Bearer a.b.c extra",
     "Bearer  a.b.c",
   ])("rejects malformed authorization: %s", async (authorization) => {
@@ -164,13 +176,44 @@ describe("POST /api/bootstrap", () => {
     expect(rpc).not.toHaveBeenCalled();
   });
 
-  test("rejects bodies larger than one kibibyte", async () => {
+  test("accepts a body of exactly one kibibyte", async () => {
+    const response = await POST(
+      makeRequest({
+        authorization: `Bearer ${VALID_JWT}`,
+        body: "x".repeat(1024),
+      }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(rpc).toHaveBeenCalledTimes(1);
+  });
+
+  test("rejects a streamed body larger than one kibibyte", async () => {
     const response = await POST(
       makeRequest({
         authorization: `Bearer ${VALID_JWT}`,
         body: "x".repeat(1025),
       }),
     );
+
+    expect(response.status).toBe(413);
+    expect(await response.json()).toEqual({ error: "payload_too_large" });
+    expect(verifyGithubOidcToken).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  test("rejects an oversized declared content-length", async () => {
+    const headers = new Headers({
+      authorization: `Bearer ${VALID_JWT}`,
+      "content-length": "1025",
+    });
+    const request = new Request("http://localhost/api/bootstrap", {
+      method: "POST",
+      headers,
+      body: "{}",
+    });
+
+    const response = await POST(request);
 
     expect(response.status).toBe(413);
     expect(await response.json()).toEqual({ error: "payload_too_large" });
@@ -200,7 +243,26 @@ describe("POST /api/bootstrap", () => {
     expect(errorLog).not.toHaveBeenCalled();
   });
 
-  test("returns 401 when verification throws an unexpected error", async () => {
+  test("returns 500 when JWKS retrieval fails", async () => {
+    verifyGithubOidcToken.mockImplementation(async () => {
+      throw new FakeGithubOidcError("jwks_fetch_failed", "fetch failed");
+    });
+
+    const response = await POST(
+      makeRequest({ authorization: `Bearer ${VALID_JWT}` }),
+    );
+
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({ error: "internal_error" });
+    expect(rpc).not.toHaveBeenCalled();
+    expect(errorLog).toHaveBeenCalledWith(
+      "Bootstrap token issuance failed",
+      "jwks_fetch_failed",
+    );
+    expectNoSecretInLogs(VALID_JWT);
+  });
+
+  test("returns 500 when verification throws an unexpected error", async () => {
     verifyGithubOidcToken.mockImplementation(async () => {
       throw new Error("boom");
     });
@@ -209,7 +271,7 @@ describe("POST /api/bootstrap", () => {
       makeRequest({ authorization: `Bearer ${VALID_JWT}` }),
     );
 
-    expect(response.status).toBe(401);
+    expect(response.status).toBe(500);
     expect(rpc).not.toHaveBeenCalled();
     expect(errorLog).toHaveBeenCalledTimes(1);
     expect(errorLog).toHaveBeenCalledWith(
