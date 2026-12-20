@@ -105,7 +105,8 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   if (bodyStatus === "unreadable") {
-    return unauthorized();
+    logIssuanceFailure("body_unreadable");
+    return serverError();
   }
 
   let claims: Awaited<ReturnType<typeof verifyGithubOidcToken>>;

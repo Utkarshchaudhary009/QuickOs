@@ -188,6 +188,32 @@ describe("POST /api/bootstrap", () => {
     expect(rpc).toHaveBeenCalledTimes(1);
   });
 
+  test("returns 500 when the request body stream fails", async () => {
+    const body = new ReadableStream({
+      pull(controller) {
+        controller.error(new Error("stream failed"));
+      },
+    });
+    const request = new Request("http://localhost/api/bootstrap", {
+      method: "POST",
+      headers: { authorization: `Bearer ${VALID_JWT}` },
+      body,
+      duplex: "half",
+    } as RequestInit);
+
+    const response = await POST(request);
+
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({ error: "internal_error" });
+    expect(verifyGithubOidcToken).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
+    expect(errorLog).toHaveBeenCalledWith(
+      "Bootstrap token issuance failed",
+      "body_unreadable",
+    );
+    expectNoSecretInLogs(VALID_JWT);
+  });
+
   test("rejects a streamed body larger than one kibibyte", async () => {
     const response = await POST(
       makeRequest({
