@@ -216,7 +216,7 @@ Each task ships as its own small PR off `main`, merged before the next.
   - **Done:** PR merged after the full loop, including UI review; checkbox
     ticked in the task PR before merge.
 
-- [ ] **1.8 G1 verification**
+- [x] **1.8 G1 verification**
   - **Branch:** `feat/p1-08-g1`
   - **Build:** No product code. Run the G1 checklist, record commands/output/
     screenshots in the PR body, and update `execute.md` to Task 2.1.
