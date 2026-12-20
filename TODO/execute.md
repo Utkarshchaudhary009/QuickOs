@@ -19,8 +19,8 @@ until Task 2.1 is merged).
       timestamptz not null`, `revoked_at timestamptz null`, `last_used_at
       timestamptz null`, `check (expires_at > issued_at)`; add indexes; enable
       RLS with no client policies; revoke all privileges on the table from
-      `public`/`anon`/`authenticated`/`service_role`, then grant only `select,
-      insert, update` to `service_role`.
+      `public`/`anon`/`authenticated`/`service_role`, then grant only
+      `select, insert, update` to `service_role`.
 - [ ] Add `src/lib/tokens/bootstrap-token.ts`: issue a 32-byte random opaque
       token, store only its SHA-256 hash, use a 5-minute TTL, verify hash +
       expiry + per-token revoke + machine revoke, and support per-token
