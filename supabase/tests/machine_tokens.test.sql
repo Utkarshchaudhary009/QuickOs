@@ -2,7 +2,7 @@ create extension if not exists pgtap with schema extensions;
 
 begin;
 
-select plan(22);
+select plan(23);
 
 insert into public.profiles (clerk_user_id) values ('token_user');
 insert into public.machines (id, owner_id, name)
@@ -41,6 +41,14 @@ select throws_ok(
   23514,
   null,
   'expires_at must be after issued_at'
+);
+
+select throws_ok(
+  $$insert into public.machine_tokens (machine_id, token_hash, issued_at, expires_at)
+    values ('33333333-3333-4333-8333-333333333333', 'hash-too-long', '2026-01-01T00:00:00Z', '2026-01-01T00:05:00.001Z')$$,
+  23514,
+  null,
+  'expires_at must be at most five minutes after issued_at'
 );
 
 select throws_ok(

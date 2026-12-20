@@ -6,7 +6,8 @@ create table public.machine_tokens (
   expires_at timestamptz not null,
   revoked_at timestamptz null,
   last_used_at timestamptz null,
-  constraint machine_tokens_expires_after_issued check (expires_at > issued_at)
+  constraint machine_tokens_expires_after_issued check (expires_at > issued_at),
+  constraint machine_tokens_max_lifetime check (expires_at <= issued_at + interval '5 minutes')
 );
 
 create index machine_tokens_machine_id_idx on public.machine_tokens (machine_id);

@@ -45,7 +45,27 @@ function requireToken(index = 0): TokenRecord {
   return row;
 }
 
-function insertTokenRow(values: Record<string, unknown>) {
+function projectRow(
+  row: Record<string, unknown>,
+  columns: string,
+): Record<string, unknown> {
+  const requested = columns
+    .split(",")
+    .map((column) => column.trim())
+    .filter((column) => column.length > 0);
+  if (requested.includes("*")) {
+    return { ...row };
+  }
+  const projected: Record<string, unknown> = {};
+  for (const column of requested) {
+    if (column in row) {
+      projected[column] = row[column];
+    }
+  }
+  return projected;
+}
+
+function insertTokenRow(values: Record<string, unknown>, columns: string) {
   const row: TokenRecord = {
     id: randomUUID(),
     machine_id: String(values.machine_id),
@@ -57,17 +77,24 @@ function insertTokenRow(values: Record<string, unknown>) {
   };
   tokens.push(row);
   return {
-    data: {
-      id: row.id,
-      machine_id: row.machine_id,
-      issued_at: row.issued_at,
-      expires_at: row.expires_at,
-    },
+    data: projectRow(
+      {
+        id: row.id,
+        machine_id: row.machine_id,
+        issued_at: row.issued_at,
+        expires_at: row.expires_at,
+      },
+      columns,
+    ),
     error: null,
   };
 }
 
-function selectTokenMaybeSingle(column: string, value: string) {
+function selectTokenMaybeSingle(
+  column: string,
+  value: string,
+  columns: string,
+) {
   const error = consumeError("machine_tokens");
   if (error) {
     return { data: null, error };
@@ -81,18 +108,25 @@ function selectTokenMaybeSingle(column: string, value: string) {
   );
   return {
     data: row
-      ? {
-          id: row.id,
-          machine_id: row.machine_id,
-          expires_at: row.expires_at,
-          revoked_at: row.revoked_at,
-        }
+      ? projectRow(
+          {
+            id: row.id,
+            machine_id: row.machine_id,
+            expires_at: row.expires_at,
+            revoked_at: row.revoked_at,
+          },
+          columns,
+        )
       : null,
     error: null,
   };
 }
 
-function selectMachineMaybeSingle(column: string, value: string) {
+function selectMachineMaybeSingle(
+  column: string,
+  value: string,
+  columns: string,
+) {
   const error = consumeError("machines");
   if (error) {
     return { data: null, error };
@@ -102,11 +136,14 @@ function selectMachineMaybeSingle(column: string, value: string) {
   );
   return {
     data: row
-      ? {
-          id: row.id,
-          state: row.state,
-          revoked_at: row.revoked_at,
-        }
+      ? projectRow(
+          {
+            id: row.id,
+            state: row.state,
+            revoked_at: row.revoked_at,
+          },
+          columns,
+        )
       : null,
     error: null,
   };
@@ -118,6 +155,7 @@ function updateTokenMaybeSingle(
   filterColumn: string,
   filterValue: unknown,
   values: Record<string, unknown>,
+  columns: string,
 ) {
   const error = consumeError("machine_tokens");
   if (error) {
@@ -142,11 +180,14 @@ function updateTokenMaybeSingle(
   }
   row.revoked_at = String(values.revoked_at);
   return {
-    data: {
-      id: row.id,
-      machine_id: row.machine_id,
-      revoked_at: row.revoked_at,
-    },
+    data: projectRow(
+      {
+        id: row.id,
+        machine_id: row.machine_id,
+        revoked_at: row.revoked_at,
+      },
+      columns,
+    ),
     error: null,
   };
 }
@@ -157,25 +198,25 @@ const fakeClient = {
       return {
         insert(values: Record<string, unknown>) {
           return {
-            select(_columns: string) {
+            select(columns: string) {
               return {
                 async single() {
                   const error = consumeError("machine_tokens");
                   if (error) {
                     return { data: null, error };
                   }
-                  return insertTokenRow(values);
+                  return insertTokenRow(values, columns);
                 },
               };
             },
           };
         },
-        select(_columns: string) {
+        select(columns: string) {
           return {
             eq(column: string, value: string) {
               return {
                 async maybeSingle() {
-                  return selectTokenMaybeSingle(column, value);
+                  return selectTokenMaybeSingle(column, value, columns);
                 },
               };
             },
@@ -187,7 +228,7 @@ const fakeClient = {
               return {
                 is(filterColumn: string, filterValue: unknown) {
                   return {
-                    select(_columns: string) {
+                    select(columns: string) {
                       return {
                         async maybeSingle() {
                           return updateTokenMaybeSingle(
@@ -196,6 +237,7 @@ const fakeClient = {
                             filterColumn,
                             filterValue,
                             values,
+                            columns,
                           );
                         },
                       };
@@ -211,12 +253,12 @@ const fakeClient = {
 
     if (table === "machines") {
       return {
-        select(_columns: string) {
+        select(columns: string) {
           return {
             eq(column: string, value: string) {
               return {
                 async maybeSingle() {
-                  return selectMachineMaybeSingle(column, value);
+                  return selectMachineMaybeSingle(column, value, columns);
                 },
               };
             },
