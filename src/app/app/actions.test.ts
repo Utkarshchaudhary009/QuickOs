@@ -102,6 +102,20 @@ describe("createMachineAction", () => {
     expect(revalidatePath).not.toHaveBeenCalled();
   });
 
+  test("rethrows Next redirect errors instead of showing an action error", async () => {
+    const redirectError = Object.assign(new Error("NEXT_REDIRECT"), {
+      digest: "NEXT_REDIRECT;replace;/sign-in;307;",
+    });
+    createMachine.mockImplementationOnce(async () => {
+      throw redirectError;
+    });
+
+    await expect(
+      createMachineAction(null, formData({ name: "dev-box" })),
+    ).rejects.toBe(redirectError);
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
   test("hides unexpected errors behind generic copy and keeps the input", async () => {
     createMachine.mockImplementationOnce(async () => {
       throw new Error("connection reset");
@@ -143,6 +157,23 @@ describe("revokeMachineAction", () => {
       machineId: "",
       to: "revoked",
     });
+  });
+
+  test("rethrows Next redirect errors instead of showing an action error", async () => {
+    const redirectError = Object.assign(new Error("NEXT_REDIRECT"), {
+      digest: "NEXT_REDIRECT;replace;/sign-in;307;",
+    });
+    transitionMachine.mockImplementationOnce(async () => {
+      throw redirectError;
+    });
+
+    await expect(
+      revokeMachineAction(
+        null,
+        formData({ machineId: "11111111-1111-4111-8111-111111111111" }),
+      ),
+    ).rejects.toBe(redirectError);
+    expect(revalidatePath).not.toHaveBeenCalled();
   });
 
   test("returns an error banner and skips refresh on failure", async () => {

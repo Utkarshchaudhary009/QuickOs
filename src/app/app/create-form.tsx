@@ -1,13 +1,31 @@
 "use client";
 
+import { unstable_rethrow } from "next/navigation";
 import { useActionState, useEffect, useId, useState } from "react";
-import { createMachineAction } from "./actions";
+import { MAX_MACHINE_NAME_LENGTH } from "@/lib/machines/limits";
+import { type CreateActionState, createMachineAction } from "./actions";
 import { ErrorBanner } from "./error-banner";
+
+async function submitCreateAction(
+  previousState: CreateActionState | null,
+  formData: FormData,
+): Promise<CreateActionState> {
+  try {
+    return await createMachineAction(previousState, formData);
+  } catch (error) {
+    unstable_rethrow(error);
+    const submittedName = formData.get("name");
+    return {
+      error: "Something went wrong. Try again.",
+      name: typeof submittedName === "string" ? submittedName : "",
+    };
+  }
+}
 
 export function CreateMachineForm() {
   const inputId = useId();
   const errorId = `${inputId}-error`;
-  const [state, formAction, isPending] = useActionState(createMachineAction, {
+  const [state, formAction, isPending] = useActionState(submitCreateAction, {
     error: null,
     name: "",
   });
@@ -47,7 +65,7 @@ export function CreateMachineForm() {
             name="name"
             type="text"
             required
-            maxLength={120}
+            maxLength={MAX_MACHINE_NAME_LENGTH}
             readOnly={isPending}
             value={name}
             onChange={(event) => {

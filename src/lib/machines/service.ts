@@ -2,6 +2,7 @@ import "server-only";
 import { requireUser } from "@/lib/auth/require-user";
 import { createServiceRoleClient } from "@/lib/supabase/service-role";
 import type { MachineState } from "./lifecycle";
+import { MAX_MACHINE_NAME_LENGTH } from "./limits";
 import {
   MachineServiceError,
   mapDatabaseError,
@@ -10,6 +11,7 @@ import {
   type TransitionResult,
 } from "./transition";
 
+export { MAX_MACHINE_NAME_LENGTH } from "./limits";
 export type { MachineErrorCode } from "./transition";
 export { MachineServiceError } from "./transition";
 
@@ -21,8 +23,6 @@ export type CreateMachineResult = {
   id: string;
   state: "pending";
 };
-
-export const MAX_MACHINE_NAME_LENGTH = 120;
 
 export async function createMachine(
   input: CreateMachineInput,

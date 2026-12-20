@@ -1,18 +1,20 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { unstable_rethrow } from "next/navigation";
+import { MAX_MACHINE_NAME_LENGTH } from "@/lib/machines/limits";
 import {
   createMachine,
   MachineServiceError,
   transitionMachine,
 } from "@/lib/machines/service";
 
-type CreateActionState = {
+export type CreateActionState = {
   error: string | null;
   name: string;
 };
 
-type RevokeActionState = {
+export type RevokeActionState = {
   error: string | null;
 };
 
@@ -39,7 +41,7 @@ function createErrorMessage(error: unknown, submittedName: string): string {
   if (error instanceof MachineServiceError && error.code === "invalid_input") {
     return submittedName.trim().length === 0
       ? "Enter a machine name."
-      : "Use 120 characters or fewer.";
+      : `Use ${MAX_MACHINE_NAME_LENGTH} characters or fewer.`;
   }
 
   return userFacingMessage(error);
@@ -55,6 +57,7 @@ export async function createMachineAction(
   try {
     await createMachine({ name: submittedName });
   } catch (error) {
+    unstable_rethrow(error);
     return {
       error: createErrorMessage(error, submittedName),
       name: submittedName,
@@ -78,6 +81,7 @@ export async function revokeMachineAction(
       to: "revoked",
     });
   } catch (error) {
+    unstable_rethrow(error);
     return { error: userFacingMessage(error) };
   }
 

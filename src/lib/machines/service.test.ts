@@ -123,6 +123,41 @@ describe("createMachine", () => {
     expect(rpc).not.toHaveBeenCalled();
   });
 
+  test("maps RPC failures to a service error", async () => {
+    rpc.mockImplementationOnce(async () => ({
+      data: null,
+      error: { message: "permission denied", code: "42501" },
+    }));
+
+    let caught: unknown;
+    try {
+      await createMachine({ name: "dev-box" });
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(MachineServiceError);
+    expect((caught as InstanceType<typeof MachineServiceError>).code).toBe(
+      "not_found",
+    );
+  });
+
+  test("rejects a successful RPC that returns no id", async () => {
+    rpc.mockImplementationOnce(async () => ({ data: null, error: null }));
+
+    let caught: unknown;
+    try {
+      await createMachine({ name: "dev-box" });
+    } catch (error) {
+      caught = error;
+    }
+
+    expect(caught).toBeInstanceOf(MachineServiceError);
+    expect((caught as InstanceType<typeof MachineServiceError>).code).toBe(
+      "database_error",
+    );
+  });
+
   test("accepts a name at the shared length limit", async () => {
     rpc.mockImplementationOnce(async () => ({
       data: "44444444-4444-4444-8444-444444444444",

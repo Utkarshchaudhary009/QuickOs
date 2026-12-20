@@ -1,8 +1,21 @@
 "use client";
 
+import { unstable_rethrow } from "next/navigation";
 import { useActionState, useEffect, useRef, useState } from "react";
-import { revokeMachineAction } from "./actions";
+import { type RevokeActionState, revokeMachineAction } from "./actions";
 import { ErrorBanner } from "./error-banner";
+
+async function submitRevokeAction(
+  previousState: RevokeActionState | null,
+  formData: FormData,
+): Promise<RevokeActionState> {
+  try {
+    return await revokeMachineAction(previousState, formData);
+  } catch (error) {
+    unstable_rethrow(error);
+    return { error: "Something went wrong. Try again." };
+  }
+}
 
 type MachineRowProps = {
   machine: {
@@ -45,7 +58,7 @@ export function MachineRow({ machine }: MachineRowProps) {
   const wasRevoked = useRef(machine.state === REVOKED);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [useLocalTime, setUseLocalTime] = useState(false);
-  const [state, formAction, isPending] = useActionState(revokeMachineAction, {
+  const [state, formAction, isPending] = useActionState(submitRevokeAction, {
     error: null,
   });
   const revoked = machine.state === REVOKED;

@@ -118,11 +118,18 @@ describe.skipIf(!RUN)("machine UI server actions", () => {
 
   test("owner can revoke their own machine through the action", async () => {
     currentUserId = ownerId;
+    const ownedName = `${machineName}-owner`;
+    const created = await createMachineAction(
+      null,
+      formData({ name: ownedName }),
+    );
+    expect(created).toEqual({ error: null, name: "" });
+
     const { data: machine, error: loadError } = await getAdmin()
       .from("machines")
       .select("id")
       .eq("owner_id", ownerId)
-      .eq("name", machineName)
+      .eq("name", ownedName)
       .single();
     expect(loadError).toBeNull();
     const machineId = (machine as { id: string }).id;
