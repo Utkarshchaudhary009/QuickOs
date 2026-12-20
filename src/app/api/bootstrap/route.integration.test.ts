@@ -135,6 +135,9 @@ type SignOptions = {
   nbf?: number;
   repository?: string;
   workflowRef?: string;
+  sub?: string;
+  repositoryOwnerId?: string;
+  repositoryId?: string;
 };
 
 async function signToken(
@@ -148,13 +151,19 @@ async function signToken(
   const claims: JWTPayload = {
     iss: GITHUB_OIDC_ISSUER,
     aud: options.aud ?? AUDIENCE,
-    sub: `repo:${repository}:ref:refs/heads/main`,
+    sub: options.sub ?? `repo:${repository}:ref:refs/heads/main`,
     repository,
     workflow_ref: workflowRef,
     jti,
     iat: options.iat ?? now,
     nbf: options.nbf ?? options.iat ?? now,
     exp: options.exp ?? now + 300,
+    ...(options.repositoryOwnerId !== undefined
+      ? { repository_owner_id: options.repositoryOwnerId }
+      : {}),
+    ...(options.repositoryId !== undefined
+      ? { repository_id: options.repositoryId }
+      : {}),
   };
   const token = await new SignJWT(claims)
     .setProtectedHeader({ alg: "RS256", kid: KID })
@@ -466,6 +475,29 @@ describe.skipIf(!RUN)("bootstrap route G2 matrix", () => {
       Date.parse(rows[0]?.expires_at ?? ""),
     );
     expect(await countReplays(jti)).toBe(1);
+  });
+
+  test("issues a token for a valid request with an immutable subject", async () => {
+    const fixture = await bindMachine("immutable-subject");
+    const [owner, name] = fixture.repository.split("/");
+    const immutableSub = `repo:${owner}@112180893/${name}@1504048891:ref:refs/heads/main`;
+    const { token, jti } = await signToken(fixture, {
+      sub: immutableSub,
+      repositoryOwnerId: "112180893",
+      repositoryId: "1504048891",
+    });
+    const response = await postToken(token);
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    const body = (await response.json()) as { token: string };
+    expect(body.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(fetchCalls).toBe(1);
+    expect(rpcCalls).toBe(1);
+    expect(await countReplays(jti)).toBe(1);
+    expect(await tokenHashes(fixture.machineId)).toEqual([
+      await sha256(body.token),
+    ]);
   });
 
   test("issues exactly one token for 10 concurrent requests with the same jti", async () => {
