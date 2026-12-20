@@ -1,6 +1,6 @@
 "use client";
 
-export default function AppError({ reset }: { reset: () => void }) {
+export default function AppError({ retry }: { retry: () => void }) {
   return (
     <main className="mx-auto flex min-h-screen w-full max-w-2xl flex-col justify-center gap-4 px-6 py-12">
       <h1 className="text-2xl font-semibold tracking-tight">
@@ -11,7 +11,7 @@ export default function AppError({ reset }: { reset: () => void }) {
       </p>
       <button
         type="button"
-        onClick={reset}
+        onClick={() => retry()}
         className="min-h-11 w-fit rounded-lg bg-zinc-50 px-4 py-2 font-medium text-zinc-950 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zinc-50"
       >
         Try again

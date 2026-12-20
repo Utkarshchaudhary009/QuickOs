@@ -1,0 +1,87 @@
+"use server";
+
+import { revalidatePath } from "next/cache";
+import {
+  createMachine,
+  MachineServiceError,
+  transitionMachine,
+} from "@/lib/machines/service";
+
+type CreateActionState = {
+  error: string | null;
+  name: string;
+};
+
+type RevokeActionState = {
+  error: string | null;
+};
+
+function userFacingMessage(error: unknown): string {
+  if (error instanceof MachineServiceError) {
+    switch (error.code) {
+      case "unauthorized":
+        return "You don't have permission to do that.";
+      case "not_found":
+        return "Machine not found or you don't have access to it.";
+      case "invalid_transition":
+        return "This machine is already revoked and can't be changed.";
+      case "invalid_input":
+        return "Please check your input and try again.";
+      case "database_error":
+        return "Something went wrong. Try again.";
+    }
+  }
+
+  return "Something went wrong. Try again.";
+}
+
+function createErrorMessage(error: unknown, submittedName: string): string {
+  if (error instanceof MachineServiceError && error.code === "invalid_input") {
+    return submittedName.trim().length === 0
+      ? "Enter a machine name."
+      : "Use 120 characters or fewer.";
+  }
+
+  return userFacingMessage(error);
+}
+
+export async function createMachineAction(
+  _prevState: CreateActionState | null,
+  formData: FormData,
+): Promise<CreateActionState> {
+  const name = formData.get("name");
+  const submittedName = typeof name === "string" ? name : "";
+
+  try {
+    await createMachine({ name: submittedName });
+  } catch (error) {
+    return {
+      error: createErrorMessage(error, submittedName),
+      name: submittedName,
+    };
+  }
+
+  revalidatePath("/app");
+
+  return { error: null, name: "" };
+}
+
+export async function revokeMachineAction(
+  _prevState: RevokeActionState | null,
+  formData: FormData,
+): Promise<RevokeActionState> {
+  const machineId = formData.get("machineId");
+
+  try {
+    await transitionMachine({
+      machineId: typeof machineId === "string" ? machineId : "",
+      to: "revoked",
+    });
+  } catch (error) {
+    return { error: userFacingMessage(error) };
+  }
+
+  revalidatePath("/app");
+
+  return { error: null };
+}
