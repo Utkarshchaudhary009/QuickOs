@@ -3,43 +3,45 @@
 > One task at a time. Finish, verify, and merge the current task's PR before
 > starting the next. Plan (phases/tasks/gates/stack): `plan.md`.
 
-## Current: Task 2.5 — Replay race + full G2 matrix (Phase 2)
+## Current: Task 2.6 — G2 verification + live proof (Phase 2)
 
-**Goal:** Prove the bootstrap path under concurrent replay and cover the full
-G2 matrix in one automated test suite against the route and database.
+**Goal:** Prove the full bootstrap path end to end: run the automated G2 matrix
+and verify a live GitHub `workflow_dispatch` token against a bound scratch
+machine with a real 200 and replay 401.
 
-**Branch:** `feat/p2-05-g2-matrix` off up-to-date `main` (do not start until
-Task 2.4 is merged).
+**Branch:** `feat/p2-06-g2` off up-to-date `main` (do not start until Task 2.5
+is merged).
 
-- [ ] Add an integration test that fires 10 concurrent requests with the same
-      `jti` against the route/DB and asserts exactly one 200, the remaining
-      nine 401s, and exactly one token row.
-- [ ] Automate the full G2 matrix in one test file/script covering the valid
-      and failure cases: missing/malformed/multiple auth, oversized body,
-      expired/wrong aud/repo/workflow/malformed token, zero/multiple/revoked
-      machines, replay, and valid issuance.
-- [ ] Ensure the matrix runs deterministically without a live GitHub OIDC
-      token or deployment.
-- [ ] Run the matrix and show the concurrent result plus the full pass/fail
-      table.
-- [ ] Verify `bunx supabase db reset`, `bunx supabase test db`, and all four
-      gates: `bun run lint`, `bun run typecheck`, `bun test`, `bun run build`.
+- [ ] Run the full G2 matrix from Task 2.5 and record the concurrent result
+      plus the full pass/fail table.
+- [ ] Bind a machine to a scratch repo/workflow you control via SQL/service
+      role (no binding UI yet).
+- [ ] Run a `workflow_dispatch` job that requests
+      `audience: quickos-bootstrap` and POST the token to a preview deployment
+      or local tunnel; capture 200; replay the same token for 401; verify wrong
+      repo/workflow yields 401.
+- [ ] If preview or live credentials are unavailable, stop and ask; do not
+      mark G2 green.
+- [ ] Record evidence in the PR body and update this file to Phase 3 planning.
+- [ ] Verify all four gates: `bun run lint`, `bun run typecheck`, `bun test`,
+      `bun run build`.
 - [ ] Spawn a fresh read-only bug-hunt subagent on the diff; fix reproduced
       findings, dismiss false positives in writing, and note unavailable-model
       fallbacks.
 - [ ] Open a non-draft PR with problem, fix, and `Verification:` evidence;
-      update this file to Task 2.6 and tick Task 2.5 in `plan.md` before merge.
+      tick Task 2.6 in `plan.md` before merge.
 - [ ] Babysit only checks/comments newer than the last push; verify/fix real
       findings; dismiss false positives in writing.
 - [ ] Merge when required checks are green and findings are resolved.
 
-**Out of scope:** live GitHub OIDC token, deployment, rate limiting.
+**Out of scope:** Phase 3 repo connect, workflow template, env broker; live
+credentials are not to be invented.
 
-**Done when:** the concurrent replay result and full matrix pass are recorded,
-all gates are green, the PR is merged, Task 2.5 is ticked in `plan.md`, and
-this file points to Task 2.6.
+**Done when:** the matrix is green, live 200 for the bound repo/workflow and
+replay/wrong repo/wrong workflow 401 evidence is recorded, all gates are
+green, the PR is merged, Task 2.6 is ticked in `plan.md`, and this file points
+to Phase 3 planning.
 
 ## Next
 
-1. Task 2.6 — G2 verification + live proof.
-2. Full Phase 2 plan: `plan.md`.
+1. Phase 3 planning (`plan.md`).
