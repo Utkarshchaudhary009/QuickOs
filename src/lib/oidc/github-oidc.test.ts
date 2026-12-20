@@ -15,6 +15,7 @@ import type {
 mock.module("server-only", () => ({}));
 
 const {
+  DEFAULT_JWKS_REFRESH_COOLDOWN_MS,
   DEFAULT_JWKS_TTL_MS,
   DEFAULT_OIDC_AUDIENCE,
   GithubOidcError,
@@ -56,6 +57,7 @@ let rotatedJwk: JWK;
 let fetchCalls: FetchCall[] = [];
 let fetchMode: FetchMode = "ok";
 let currentJwks: { keys: JWK[] } = { keys: [] };
+let delayedFetchGate: Promise<void> | null = null;
 
 beforeAll(async () => {
   const pair = await generateKeyPair("RS256");
@@ -85,11 +87,21 @@ beforeEach(() => {
   fetchCalls = [];
   fetchMode = "ok";
   currentJwks = { keys: [publicJwk] };
+  delayedFetchGate = null;
 });
 
-function mockFetch(input: string | URL, init?: RequestInit): Promise<Response> {
+async function mockFetch(
+  input: string | URL,
+  init?: RequestInit,
+): Promise<Response> {
   const url = typeof input === "string" ? input : input.toString();
   fetchCalls.push({ url, init });
+
+  if (delayedFetchGate !== null) {
+    const gate = delayedFetchGate;
+    delayedFetchGate = null;
+    await gate;
+  }
 
   if (fetchMode === "network_error") {
     return Promise.reject(new Error("network unavailable"));
@@ -162,6 +174,51 @@ function verify(
   });
 }
 
+function serializeErrorDetails(error: unknown): string {
+  const parts: string[] = [];
+  const seen = new WeakSet<object>();
+
+  const visit = (value: unknown, depth: number): void => {
+    if (depth > 10) {
+      return;
+    }
+
+    if (typeof value === "string") {
+      parts.push(value);
+      return;
+    }
+
+    if (value === null || typeof value !== "object") {
+      return;
+    }
+
+    if (seen.has(value)) {
+      return;
+    }
+    seen.add(value);
+
+    for (const key of Reflect.ownKeys(value)) {
+      parts.push(String(key));
+      const descriptor = Object.getOwnPropertyDescriptor(value, key);
+      if (!descriptor) {
+        continue;
+      }
+      if ("value" in descriptor) {
+        visit(descriptor.value, depth + 1);
+      } else if (descriptor.get) {
+        try {
+          visit(descriptor.get.call(value), depth + 1);
+        } catch {
+          parts.push("<getter threw>");
+        }
+      }
+    }
+  };
+
+  visit(error, 0);
+  return parts.join("\n");
+}
+
 async function expectOidcError(
   promise: Promise<unknown>,
   code: GithubOidcErrorCode,
@@ -181,7 +238,7 @@ async function expectOidcError(
 
   if (token !== undefined && token.length > 0) {
     expect(oidcError.message).not.toContain(token);
-    expect(JSON.stringify(oidcError)).not.toContain(token);
+    expect(serializeErrorDetails(oidcError)).not.toContain(token);
   }
 }
 
@@ -399,7 +456,7 @@ describe("verifyGithubOidcToken signature and key handling", () => {
     expect(fetchCalls).toHaveLength(0);
   });
 
-  test("refetches the JWKS exactly once for an unknown kid", async () => {
+  test("refetches the JWKS once for an unknown kid and throttles repeats", async () => {
     const valid = await signToken();
     const unknownKid = await signToken({}, { kid: "missing-kid" });
 
@@ -410,7 +467,45 @@ describe("verifyGithubOidcToken signature and key handling", () => {
     expect(fetchCalls).toHaveLength(2);
 
     await expectOidcError(verify(unknownKid), "unknown_key", unknownKid);
+    expect(fetchCalls).toHaveLength(2);
+
+    const afterCooldown = NOW_MS + DEFAULT_JWKS_REFRESH_COOLDOWN_MS;
+    await expectOidcError(
+      verify(unknownKid, { now: afterCooldown }),
+      "unknown_key",
+      unknownKid,
+    );
     expect(fetchCalls).toHaveLength(3);
+
+    await expectOidcError(
+      verify(unknownKid, { now: afterCooldown }),
+      "unknown_key",
+      unknownKid,
+    );
+    expect(fetchCalls).toHaveLength(3);
+  });
+
+  test("coalesces concurrent unknown-kid refreshes into one JWKS fetch", async () => {
+    const valid = await signToken();
+    expect(await verify(valid)).toMatchObject({ repository: REPOSITORY });
+    expect(fetchCalls).toHaveLength(1);
+
+    const unknownA = await signToken({ jti: "jti-a" }, { kid: "missing-a" });
+    const unknownB = await signToken({ jti: "jti-b" }, { kid: "missing-b" });
+    let release: () => void = () => {};
+    delayedFetchGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+
+    const pendingA = verify(unknownA);
+    const pendingB = verify(unknownB);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(fetchCalls).toHaveLength(2);
+    release();
+
+    await expectOidcError(pendingA, "unknown_key", unknownA);
+    await expectOidcError(pendingB, "unknown_key", unknownB);
+    expect(fetchCalls).toHaveLength(2);
   });
 
   test("picks up a rotated key after refetching on an unknown kid", async () => {

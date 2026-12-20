@@ -12,6 +12,7 @@ export const GITHUB_OIDC_JWKS_URL = `${GITHUB_OIDC_ISSUER}/.well-known/jwks`;
 export const DEFAULT_OIDC_AUDIENCE = "quickos-bootstrap";
 export const DEFAULT_CLOCK_TOLERANCE_SECONDS = 30;
 export const DEFAULT_JWKS_TTL_MS = 5 * 60 * 1000;
+export const DEFAULT_JWKS_REFRESH_COOLDOWN_MS = 30 * 1000;
 
 export type GithubOidcErrorCode =
   | "malformed_token"
@@ -68,6 +69,7 @@ export type VerifyGithubOidcTokenOptions = {
   now?: Date | number;
   jwksUrl?: string;
   jwksTtlMs?: number;
+  jwksRefreshCooldownMs?: number;
   fetch?: GithubOidcFetch;
 };
 
@@ -77,6 +79,16 @@ type JwksCacheEntry = {
   url: string;
   keys: GithubOidcJwk[];
   expiresAt: number;
+};
+
+type InFlightJwksFetch = {
+  url: string;
+  promise: Promise<GithubOidcJwk[]>;
+};
+
+type JwksRefetchRecord = {
+  url: string;
+  at: number;
 };
 
 type ExpectedClaims = {
@@ -89,9 +101,13 @@ type ExpectedClaims = {
 };
 
 let jwksCache: JwksCacheEntry | null = null;
+let jwksFetchInFlight: InFlightJwksFetch | null = null;
+let jwksLastRefetch: JwksRefetchRecord | null = null;
 
 export function clearGithubOidcJwksCache(): void {
   jwksCache = null;
+  jwksFetchInFlight = null;
+  jwksLastRefetch = null;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -131,6 +147,12 @@ function resolveJwksTtlMs(value: number | undefined): number {
   return typeof value === "number" && Number.isFinite(value) && value >= 0
     ? value
     : DEFAULT_JWKS_TTL_MS;
+}
+
+function resolveJwksRefreshCooldownMs(value: number | undefined): number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0
+    ? value
+    : DEFAULT_JWKS_REFRESH_COOLDOWN_MS;
 }
 
 function resolveNowMs(value: Date | number | undefined): number {
@@ -205,6 +227,32 @@ async function fetchJwks(
   return extractJwksKeys(body);
 }
 
+async function fetchAndCacheJwks(
+  url: string,
+  fetchImpl: GithubOidcFetch,
+  nowMs: number,
+  ttlMs: number,
+): Promise<GithubOidcJwk[]> {
+  if (jwksFetchInFlight && jwksFetchInFlight.url === url) {
+    return jwksFetchInFlight.promise;
+  }
+
+  const promise = fetchJwks(url, fetchImpl).then((keys) => {
+    jwksCache = { url, keys, expiresAt: nowMs + ttlMs };
+    return keys;
+  });
+  const entry = { url, promise };
+  jwksFetchInFlight = entry;
+
+  try {
+    return await promise;
+  } finally {
+    if (jwksFetchInFlight === entry) {
+      jwksFetchInFlight = null;
+    }
+  }
+}
+
 async function loadJwks(
   url: string,
   fetchImpl: GithubOidcFetch,
@@ -215,10 +263,7 @@ async function loadJwks(
     return jwksCache.keys;
   }
 
-  const keys = await fetchJwks(url, fetchImpl);
-  jwksCache = { url, keys, expiresAt: nowMs + ttlMs };
-
-  return keys;
+  return fetchAndCacheJwks(url, fetchImpl, nowMs, ttlMs);
 }
 
 async function refetchJwks(
@@ -226,11 +271,24 @@ async function refetchJwks(
   fetchImpl: GithubOidcFetch,
   nowMs: number,
   ttlMs: number,
-): Promise<GithubOidcJwk[]> {
-  const keys = await fetchJwks(url, fetchImpl);
-  jwksCache = { url, keys, expiresAt: nowMs + ttlMs };
+  cooldownMs: number,
+): Promise<GithubOidcJwk[] | null> {
+  if (jwksFetchInFlight && jwksFetchInFlight.url === url) {
+    return jwksFetchInFlight.promise;
+  }
 
-  return keys;
+  if (
+    jwksLastRefetch &&
+    jwksLastRefetch.url === url &&
+    nowMs >= jwksLastRefetch.at &&
+    nowMs - jwksLastRefetch.at < cooldownMs
+  ) {
+    return null;
+  }
+
+  jwksLastRefetch = { url, at: nowMs };
+
+  return fetchAndCacheJwks(url, fetchImpl, nowMs, ttlMs);
 }
 
 function matchesAudience(value: unknown, expected: string): boolean {
@@ -439,14 +497,26 @@ export async function verifyGithubOidcToken(
     ? options.jwksUrl
     : GITHUB_OIDC_JWKS_URL;
   const ttlMs = resolveJwksTtlMs(options.jwksTtlMs);
+  const cooldownMs = resolveJwksRefreshCooldownMs(
+    options.jwksRefreshCooldownMs,
+  );
   const fetchImpl = options.fetch ?? globalThis.fetch;
 
   let keys = await loadJwks(jwksUrl, fetchImpl, nowMs, ttlMs);
   let jwk = keys.find((candidate) => candidate.kid === kid);
 
   if (!jwk) {
-    keys = await refetchJwks(jwksUrl, fetchImpl, nowMs, ttlMs);
-    jwk = keys.find((candidate) => candidate.kid === kid);
+    const refreshed = await refetchJwks(
+      jwksUrl,
+      fetchImpl,
+      nowMs,
+      ttlMs,
+      cooldownMs,
+    );
+    if (refreshed !== null) {
+      keys = refreshed;
+      jwk = keys.find((candidate) => candidate.kid === kid);
+    }
   }
 
   if (!jwk) {
