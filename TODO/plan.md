@@ -261,7 +261,7 @@ Each task ships as its own small PR off `main`, merged before the next.
   - **Done:** PR merged after the full `AGENTS.md` loop; checkbox ticked in
     the task PR before merge.
 
-- [ ] **2.3 GitHub OIDC verifier**
+- [x] **2.3 GitHub OIDC verifier**
   - **Branch:** `feat/p2-03-oidc-verifier`
   - **Build:** Add `jose`. `src/lib/oidc/github-oidc.ts`: cached JWKS from
     `https://token.actions.githubusercontent.com/.well-known/jwks` (TTL + `kid`

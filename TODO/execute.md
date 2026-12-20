@@ -3,47 +3,51 @@
 > One task at a time. Finish, verify, and merge the current task's PR before
 > starting the next. Plan (phases/tasks/gates/stack): `plan.md`.
 
-## Current: Task 2.3 — GitHub OIDC verifier (Phase 2)
+## Current: Task 2.4 — POST /api/bootstrap (Phase 2)
 
-**Goal:** Add `src/lib/oidc/github-oidc.ts` to fetch and cache GitHub Actions
-JWKS and verify GitHub OIDC bootstrap JWTs with typed claims and errors.
+**Goal:** Add `src/app/api/bootstrap/route.ts` (Node runtime, POST only,
+outside Clerk-protected matchers) using the GitHub OIDC verifier and an
+atomic service-role database function to issue a short-lived machine token.
 
-**Branch:** `feat/p2-03-oidc-verifier` off up-to-date `main` (do not start
-until Task 2.2 is merged).
+**Branch:** `feat/p2-04-bootstrap-route` off up-to-date `main` (do not start
+until Task 2.3 is merged).
 
-- [ ] Add `jose` (pinned version) and implement
-      `src/lib/oidc/github-oidc.ts`:
-      - Fetch JWKS from
-        `https://token.actions.githubusercontent.com/.well-known/jwks`,
-        cache it with a TTL, select keys by `kid`, and refetch once on an
-        unknown `kid`.
-      - Verify RS256, `iss`, `aud` from `QUICKOS_OIDC_AUDIENCE` (default
-        `quickos-bootstrap`), `exp`, `nbf`, and `iat` with small leeway.
-      - Check `repository` and `workflow_ref` exact matches and `sub` prefix
-        `repo:<repository>:`.
-      - Return typed claims (`jti`, `repository`, `workflow_ref`, `sub`,
-        `exp`) and typed errors. Never log the token or JWT.
-- [ ] Add unit tests with fixture keys/JWKS covering valid tokens, expired,
-      future `nbf`/`iat`, wrong `iss`/`aud`/repo/workflow/sub, unknown `kid`,
-      bad signature, malformed tokens, and missing claims.
-- [ ] Verify `bun test` and all four gates: `bun run lint`,
-      `bun run typecheck`, `bun test`, `bun run build`.
+- [ ] Add `src/app/api/bootstrap/route.ts`, Node runtime, POST only; keep it
+      outside Clerk-protected matchers; it uses GitHub OIDC only.
+- [ ] Require a Bearer GitHub OIDC JWT only; missing/malformed/multiple
+      authorization values return a generic 401. Reject bodies over 1 KiB.
+- [ ] Verify the token with the Task 2.3 verifier; require exactly one
+      non-revoked machine matching `repo_full_name` + `workflow_ref` (0 or >1
+      returns 401).
+- [ ] Atomically record `jti` in `oidc_replays` and issue a hashed 5-minute
+      token via a service-role-only DB function (`issue_bootstrap_token`,
+      `security definer`, fixed `search_path`) that re-checks the machine is
+      not revoked. A unique `jti` violation returns 401.
+- [ ] Return `{ token, expires_at }` with `Cache-Control: no-store`; never log
+      tokens or JWTs. Rate limiting is out of scope.
+- [ ] Add route tests with mocked verifier/DB covering the matrix: valid →
+      200; expired/wrong aud/repo/workflow/replay/revoked/malformed → 401;
+      missing/multiple auth, oversized body, multiple/zero matching machines,
+      already-replayed `jti`; assert no token/JWT in logs.
+- [ ] Add integration/pgTAP coverage for the DB function as needed and verify
+      `bunx supabase db reset`, `bunx supabase test db`, and all four gates:
+      `bun run lint`, `bun run typecheck`, `bun test`, `bun run build`.
 - [ ] Spawn a fresh read-only bug-hunt subagent on the diff; fix reproduced
       findings, dismiss false positives in writing, and note unavailable-model
       fallbacks.
 - [ ] Open a non-draft PR with problem, fix, and `Verification:` evidence;
-      update this file to Task 2.4 and tick Task 2.3 in `plan.md` before merge.
+      update this file to Task 2.5 and tick Task 2.4 in `plan.md` before merge.
 - [ ] Babysit only checks/comments newer than the last push; verify/fix real
       findings; dismiss false positives in writing.
 - [ ] Merge when required checks are green and findings are resolved.
 
-**Out of scope:** route, database, UI.
+**Out of scope:** UI, env broker, rate limiting, live workflow.
 
-**Done when:** the verifier and its matrix are covered by unit tests, all
-gates pass, the PR is merged, Task 2.3 is ticked in `plan.md`, and this file
-points to Task 2.4.
+**Done when:** the route matrix and atomic issuance behavior are covered by
+tests, all gates pass, the PR is merged, Task 2.4 is ticked in `plan.md`, and
+this file points to Task 2.5.
 
 ## Next
 
-1. Task 2.4 — `POST /api/bootstrap`.
+1. Task 2.5 — Replay race + full G2 matrix.
 2. Full Phase 2 plan: `plan.md`.
