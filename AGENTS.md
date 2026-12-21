@@ -65,6 +65,8 @@ Never push red or unverified work.
 
 ## Rules
 
+- Find the simplest solution: take the shortest path that works, not the
+  cleverest one.
 - A repeated agent mistake becomes a lint rule, type, or test. Prose last.
 - The author never approves its own work; review is read-only.
 - No comments, except one that links an upstream issue/RFC URL. Enforce this
