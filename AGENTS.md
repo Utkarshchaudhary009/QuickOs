@@ -1,7 +1,7 @@
 # AGENTS.md
 
 QuickOS turns a hosted Linux runtime into a ready-to-use dev machine.
-Work only on the current task in `TODO/execute.md`; planned work is
+Work only on the planned work in
 `TODO/plan.md`; unplanned ideas are `TODO/ideas.md`.
 
 ## Toolchain
