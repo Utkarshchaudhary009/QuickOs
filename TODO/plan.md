@@ -569,9 +569,9 @@ user reveal is explicit and audited; minimal env UI lives at `/app/env`.
   - **Build:** Migration for:
     - `env_bundles(id uuid pk default gen_random_uuid(), owner_id text not
       null references profiles(clerk_user_id) on delete cascade, name text not
-      null check (length(btrim(name)) between 1 and 100), kek_version integer
-      not null check (kek_version > 0), wrapped_dek text not null,
-      wrapped_dek_iv text not null, wrapped_dek_tag text not null,
+      null check (name = btrim(name) and length(name) between 1 and 100),
+      kek_version integer not null check (kek_version > 0), wrapped_dek text
+      not null, wrapped_dek_iv text not null, wrapped_dek_tag text not null,
       payload_iv text not null, payload_ciphertext text not null,
       payload_tag text not null, key_count integer not null check (key_count
       between 0 and 200), created_at timestamptz not null default now(),
@@ -586,11 +586,12 @@ user reveal is explicit and audited; minimal env UI lives at `/app/env`.
       the composite FKs, so one machine has at most one bundle and cross-owner
       assignment is impossible in the DB.
     - Indexes on `env_bundles(owner_id)` and
-      `env_bundle_assignments(bundle_id)`.
+      `env_bundle_assignments(bundle_id, owner_id)`.
 
     Enable RLS on both new tables; revoke from
     `public`/`anon`/`authenticated`; grant service-role access only. Add pgTAP
-    coverage for duplicate bundle name, cross-owner assignment rejection,
+    coverage for duplicate bundle name (including rejected untrimmed/
+    whitespace-padded names), cross-owner assignment rejection,
     one-bundle-per-machine, cascade behavior, encrypted-column NOT NULL
     checks, and denied client reads/writes.
   - **Out of scope:** crypto, service/RPCs, routes, UI, key rotation.
@@ -627,13 +628,14 @@ user reveal is explicit and audited; minimal env UI lives at `/app/env`.
 - [ ] **4.3 Env bundle service, assignment, audited reveal**
   - **Branch:** `feat/p4-03-env-service`
   - **Build:** `src/lib/env/service.ts` (server-only, owner-scoped via
-    `requireUser`), typed errors: `createEnvBundle` parses/validates name +
+    `requireUser`), typed errors: `createEnvBundle` trims/validates name +
     env text, generates bundle UUID, encrypts with owner+id, inserts only
     ciphertext columns, maps `23505` to `bundle_name_taken`, audits
     `env_bundle_created` with `{ key_count }` only; `listEnvBundles` returns
     owner summaries (id, name, key_count, updated_at); `updateEnvBundle`
-    owner-checks, re-parses/re-encrypts with the same bundle id/owner, updates
-    all crypto columns atomically, audits `env_bundle_updated`;
+    owner-checks, trims/validates name, re-parses/re-encrypts with the same
+    bundle id/owner, updates all crypto columns atomically, audits
+    `env_bundle_updated`;
     `revealEnvBundle` owner-checks, decrypts, writes audit
     `env_bundle_revealed` before returning plaintext, and never logs values.
     Migration `assign_machine_env_bundle(p_machine_id, p_owner_id,
