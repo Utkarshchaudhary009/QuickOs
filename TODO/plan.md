@@ -754,6 +754,7 @@ server-side GitHub App dispatch (runner never holds App keys).
     - `desired_state text not null default 'stopped' check (desired_state in ('running', 'stopped'))`
     - `active_run_id bigint null`, `active_run_url text null`
     - `pending_run_id bigint null`, `pending_run_url text null`
+    - `dispatch_claimed_at timestamptz null`
     - `started_at timestamptz null`, `stopped_at timestamptz null`
     Add nullable `generation bigint null check (generation > 0)` to
     `machine_tokens` (index on `(machine_id, generation)` where
@@ -800,14 +801,19 @@ server-side GitHub App dispatch (runner never holds App keys).
       (clearing `pending_*`) when set, marks any prior `live` tunnel `stale`,
       inserts/activates the new `live` tunnel with encrypted passphrase,
       transitions `starting → running` (no-op if already `running` during
-      overlap handoff), revokes `generation IS NULL` bootstrap tokens for that
-      machine, issues a rotated 5-minute generation-scoped `machine_tokens` row,
-      inserts audit `machine_tunnel_registered` without secrets, and returns
+      overlap handoff), issues a rotated 5-minute generation-scoped
+      `machine_tokens` row (keeping the caller's `generation IS NULL` bootstrap
+      token valid for its remaining 5-minute TTL so an idempotent same-URL
+      retry succeeds if the response is lost), inserts audit
+      `machine_tunnel_registered` without secrets, and returns
       `{ tunnel_id, active_generation, lease_expires_at, token,
       token_expires_at }`.
     - `heartbeat_machine_tunnel(...)`: locks machine; rejects revoked or stale
       `p_generation <> active_generation` (so superseded generations receive a
-      fencing `409`); updates `last_heartbeat_at` + `lease_expires_at`; when
+      fencing `409`); revokes any remaining `generation IS NULL` bootstrap
+      tokens on the first heartbeat from the promoted generation (proving the
+      runner received its generation-scoped lease token); updates
+      `last_heartbeat_at` + `lease_expires_at`; when
       `desired_state = 'running'`, rotates a 5-minute generation-scoped token
       and returns `{ stop_requested: false, active_generation,
       lease_expires_at, token, token_expires_at }`; when
@@ -815,11 +821,11 @@ server-side GitHub App dispatch (runner never holds App keys).
       returns `{ stop_requested: true, active_generation, lease_expires_at }`.
     - `report_machine_state(...)`: accepts `stopped`/`failed` when
       `p_generation = active_generation`, or `p_generation =
-      dispatched_generation` while `state = 'starting'` (boot failure before
-      tunnel registration), ignoring/rejecting stale exiting predecessors so
-      they never clobber a live successor; marks active tunnel
-      `revoked`/`stale`, revokes remaining `machine_tokens` for that machine,
-      and writes audit `machine_stopped` / `machine_failed` with
+      dispatched_generation` while `state in ('starting', 'stopping')`
+      (pre-registration boot failure or stop race), ignoring/rejecting stale
+      exiting predecessors so they never clobber a live successor; marks active
+      tunnel `revoked`/`stale`, revokes remaining `machine_tokens` for that
+      machine, and writes audit `machine_stopped` / `machine_failed` with
       `{ generation }`.
     Add routes (Node runtime, exclude from Clerk matchers in `src/proxy.ts`
     and cover in `src/proxy.test.ts`, Bearer token verified via
@@ -829,9 +835,9 @@ server-side GitHub App dispatch (runner never holds App keys).
     `POST /api/machines/heartbeat`, `POST /api/machines/status`. Require
     non-null `token.generation === body.generation` on `/api/machines/heartbeat`
     (and allow `generation === null` on `/api/machines/tunnel` for initial boot
-    and on `/api/machines/status` only while `state = 'starting'` matching
-    `dispatched_generation`). Reuse Phase 4 envelope crypto helper for the
-    passphrase. Never log tokens, passphrases, or ciphertext.
+    and on `/api/machines/status` only while `state in ('starting', 'stopping')`
+    matching `dispatched_generation`). Reuse Phase 4 envelope crypto helper for
+    the passphrase. Never log tokens, passphrases, or ciphertext.
   - **Out of scope:** Start/Stop/self-chain dispatch, agent binary/script,
     workflow template, UI.
   - **Verify:** unit tests for URL validation, fencing error mapping, token
@@ -858,14 +864,20 @@ server-side GitHub App dispatch (runner never holds App keys).
       max_runtime_seconds }`, saves `active_run_id`/`active_run_url`, audits
       `machine_start_requested`; transitions to `failed` cleanly if dispatch
       fails.
-    - `stopMachine(machineId)`: sets `desired_state = 'stopped'`, transitions
-      `starting`/`running` → `stopping`, revokes live `machine_tunnels`
-      immediately (blocking Open), calls `cancelWorkflowRun` best-effort for
-      both `active_run_id` and `pending_run_id`, and audits
-      `machine_stop_requested`. Keep existing short-lived lease tokens valid
-      until `report_machine_state('stopped')` (or their 5-minute expiry) so the
-      next heartbeat delivers `stop_requested: true` and `status` transitions
-      `stopping → stopped` cleanly (without rotating new tokens).
+    - `stopMachine(machineId)`: sets `desired_state = 'stopped'`, calls
+      `cancelWorkflowRun` best-effort for both `active_run_id` and
+      `pending_run_id`, revokes live `machine_tunnels` immediately (blocking
+      Open), and audits `machine_stop_requested`. If called while
+      `state = 'starting'` (no tunnel registered yet) or while
+      `state = 'stopping'` (completing a canceled/unresponsive run), revoke
+      remaining `machine_tokens` and transition straight to `stopped`
+      (`starting → stopping → stopped` or `stopping → stopped`) so the machine
+      can never get stuck in `stopping`. When called from `running`,
+      transition `running → stopping` and keep existing short-lived lease
+      tokens valid until `report_machine_state('stopped')` (or their 5-minute
+      expiry) so the next heartbeat delivers `stop_requested: true` and
+      `status` transitions `stopping → stopped` cleanly (without rotating new
+      tokens).
     - Extend machine revoke flow so killing a machine also revokes all
       `machine_tunnels` + `machine_tokens` immediately and cancels
       `active_run_id`/`pending_run_id` best-effort.
@@ -873,16 +885,21 @@ server-side GitHub App dispatch (runner never holds App keys).
     matchers in `src/proxy.ts` and cover in `src/proxy.test.ts`, Bearer lease
     token with non-null `token.generation === active_generation`, `no-store`):
     verifies `state = 'running'`, `desired_state = 'running'`, not revoked;
-    atomically claims `dispatched_generation = active_generation + 1`; if
-    already claimed and `pending_run_id` is recorded, returns idempotent `200`
-    with `{ next_generation: dispatched_generation, run_url: pending_run_url,
-    already_dispatched: true }`; if claimed with `pending_run_id is null`
-    (dispatch in flight), returns retryable `409`/`503` instead of a premature
-    `200`; otherwise dispatches `generation + 1` using the server's GitHub App
-    installation token (never exposed to the runner), saves `pending_run_id`/
-    `pending_run_url`, audits `machine_self_chain_dispatched`; on dispatch
-    failure conditionally resets `dispatched_generation` back to
-    `active_generation` (only where `pending_run_id is null`) so a retry
+    atomically claims `dispatched_generation = active_generation + 1` with
+    `dispatch_claimed_at = now()`; if already claimed and `pending_run_id` is
+    recorded, returns idempotent `200` with
+    `{ next_generation: dispatched_generation, run_url: pending_run_url,
+    already_dispatched: true }`; if claimed with `pending_run_id is null` and
+    `dispatch_claimed_at` is fresh (< 60 s, dispatch in flight), returns
+    retryable `409`/`503` instead of a premature `200`; if
+    `dispatch_claimed_at` is stale (>= 60 s, handler lost before dispatch/
+    save), atomically refreshes `dispatch_claimed_at = now()` and retries the
+    dispatch; otherwise dispatches `generation + 1` using the server's GitHub
+    App installation token (never exposed to the runner), saves
+    `pending_run_id`/`pending_run_url` (clearing `dispatch_claimed_at`), audits
+    `machine_self_chain_dispatched`; on dispatch failure conditionally resets
+    `dispatched_generation` back to `active_generation` and clears
+    `dispatch_claimed_at` (only where `pending_run_id is null`) so a retry
     succeeds without clobbering a promoted successor.
   - **Out of scope:** agent process, workflow YAML edit, Open route, UI.
   - **Verify:** unit tests for start/stop/revoke/self-chain orchestration,
